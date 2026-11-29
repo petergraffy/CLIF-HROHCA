@@ -6,9 +6,15 @@ suppressPackageStartupMessages({
 })
 
 args <- commandArgs(trailingOnly = TRUE)
-if (length(args) != 2L) stop("Usage: Rscript code/post_processing/plot_aim1_comparison.R MODEL_DIR OUTPUT_STEM")
+if (!length(args) %in% 2:3 || (length(args) == 3 && args[[3]] != "supplement"))
+  stop("Usage: Rscript code/post_processing/plot_aim1_comparison.R MODEL_DIR OUTPUT_STEM [supplement]")
+supplement <- length(args) == 3L
 panels <- c("OHCA admission count", "Total adult ICU admission count", "OHCA with all-ICU offset")
 prefixes <- setNames(c("", "all_icu_", "offset_"), panels)
+if (supplement) {
+  panels <- panels[-1L]
+  prefixes <- prefixes[panels]
+}
 read_panels <- function(file) {
   bind_rows(lapply(prefixes, function(prefix) read.csv(file.path(args[[1L]], paste0(prefix, file)))),
             .id = "model") |>
@@ -21,10 +27,12 @@ stopifnot(all(panels %in% pooled$model))
 
 site_labels <- c(UCMC = "UCMC", NU = "Northwestern", RUMC = "Rush")
 colors <- c(Pooled = "#172B3A", UCMC = "#674399", Northwestern = "#007B80", Rush = "#A45A00")
-site$series <- unname(site_labels[site$site])
-support$series <- unname(site_labels[support$site])
-stopifnot(!anyNA(site$series), !anyNA(support$series))
-line_levels <- c("Pooled", unname(site_labels))
+site$series <- coalesce(unname(site_labels[site$site]), site$site)
+support$series <- coalesce(unname(site_labels[support$site]), support$site)
+line_levels <- c("Pooled", sort(unique(c(site$series, support$series))))
+additional <- setdiff(line_levels, names(colors))
+colors <- c(colors, setNames(scales::hue_pal()(length(line_levels))[seq_along(additional)], additional))
+line_widths <- setNames(ifelse(line_levels == "Pooled", 1.12, 0.61), line_levels)
 pooled$series <- "Pooled"
 lines <- bind_rows(site, pooled) |>
   mutate(series = factor(series, levels = line_levels))
@@ -54,7 +62,7 @@ curve <- ggplot(lines, aes(temp_c, rr, color = series)) +
              linetype = "dotted") +
   geom_line(aes(linewidth = series), lineend = "round") +
   scale_color_manual(values = colors, breaks = line_levels) +
-  scale_linewidth_manual(values = c(Pooled = 1.12, UCMC = 0.61, Northwestern = 0.61, Rush = 0.61),
+  scale_linewidth_manual(values = line_widths,
                          guide = "none") +
   scale_x_continuous(breaks = c(-20, -10, 0, 10, 20, 30, 35)) +
   scale_y_log10(breaks = c(0.125, 0.25, 0.5, 1, 2, 4, 8), labels = scales::label_number()) +
@@ -63,7 +71,7 @@ curve <- ggplot(lines, aes(temp_c, rr, color = series)) +
   base
 
 hot_bins <- seq(25, max(support$temp_c))
-warm <- expand.grid(model = levels(support$model), temp_c = hot_bins, series = unname(site_labels)) |>
+warm <- expand.grid(model = levels(support$model), temp_c = hot_bins, series = line_levels[-1L]) |>
   left_join(select(support, model, temp_c, series, observations),
             by = c("model", "temp_c", "series")) |>
   mutate(model = factor(model, levels = panels), series = factor(series, levels = line_levels[-1L]),
@@ -84,10 +92,10 @@ bars <- ggplot(warm, aes(temp_c, observations, fill = series)) +
 figure <- (curve / bars) +
   plot_layout(heights = c(1.7, 1)) +
   plot_annotation(
-    title = "Temperature and ICU admissions",
-    subtitle = "Chicago-area pilot  |  Cumulative association over lag days 0-5  |  Reference 20 °C",
+    title = if (supplement) "Temperature and ICU admission counts" else "Temperature and ICU admissions",
+    subtitle = paste0("Cumulative association over lags 0-5  |  Reference ", unique(pooled$reference_c), " °C"),
     caption = paste("Blue ribbons show pointwise 95% confidence intervals for the pooled splines. Tan shading marks 31-33 °C.",
-                    "Bars count fitted county-days in 1 °C bins. UCMC and Rush share Cook County weather.",
+                    "Bars count fitted site-county-days in 1 °C bins.",
                     "The offset panel estimates OHCA admissions relative to total adult ICU admissions.",
                     sep = "\n"),
     theme = theme(
@@ -98,5 +106,6 @@ figure <- (curve / bars) +
     )
   )
 
-ggsave(paste0(args[[2L]], ".png"), figure, width = 14, height = 8.2, dpi = 220, bg = "white")
-ggsave(paste0(args[[2L]], ".pdf"), figure, width = 14, height = 8.2, bg = "white")
+width <- if (supplement) 10 else 14
+ggsave(paste0(args[[2L]], ".png"), figure, width = width, height = 8.2, dpi = 220, bg = "white")
+ggsave(paste0(args[[2L]], ".pdf"), figure, width = width, height = 8.2, bg = "white")

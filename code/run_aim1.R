@@ -300,6 +300,9 @@ fit_site <- function(d, model) {
     data.frame(site = d$site_name[[1L]], temp_c = sort(unique(bins)),
                observations = as.integer(table(bins)))
   },
+  county_day_temperatures = if (model == "ohca_count") {
+    count(tibble(site = d$site_name[[1L]], temp_c = temp), site, temp_c, name = "observations")
+  },
   temp_range = temp_range, daily_influence = daily_influence)
 }
 
@@ -492,6 +495,13 @@ coefficients <- bind_rows(lapply(fits, function(x) {
 covariances <- bind_rows(lapply(fits, function(x)
   cbind(site = x$estimates$site, model = x$estimates$model, as.data.frame(as.table(x$covariance)))))
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
+county_day_temperatures <- bind_rows(lapply(count_fits, "[[", "county_day_temperatures")) |>
+  mutate(population = "county_days")
+admission_temperatures <- bind_rows(panels) |>
+  filter(ohca_admissions > 0, is.finite(tmax_mean_c)) |>
+  group_by(site = site_name, temp_c = tmax_mean_c) |>
+  summarise(observations = sum(ohca_admissions), .groups = "drop") |>
+  mutate(population = "ohca_admissions")
 outputs <- list(site_estimates = est, model_status = bind_rows(status), coverage = audit,
                 pooled_estimates = pooled_estimates, pm25_sensitivity = pm_summary,
                 site_reference_sensitivity = reference_estimates,
@@ -502,6 +512,7 @@ outputs <- list(site_estimates = est, model_status = bind_rows(status), coverage
                 shared_date_sensitivity = bind_rows(hac),
                 pooled_curve = bind_rows(curves), site_curves = site_curves,
                 temperature_support = bind_rows(lapply(count_fits, "[[", "temperature_support")),
+                temperature_distributions = bind_rows(county_day_temperatures, admission_temperatures),
                 all_icu_pooled_curve = all_icu_pooled, all_icu_site_curves = make_site_curves(all_icu_fits),
                 all_icu_temperature_support = bind_rows(lapply(all_icu_fits, "[[", "temperature_support")),
                 offset_pooled_curve = offset_pooled, offset_site_curves = make_site_curves(offset_fits),

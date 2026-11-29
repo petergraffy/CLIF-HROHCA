@@ -51,22 +51,26 @@ readr::write_csv(audit, file.path(output_dir, "site_coverage.csv"))
 readr::write_csv(status, file.path(output_dir, "site_model_status.csv"))
 readr::write_csv(pool_standard(supported(estimates)), file.path(output_dir, "pooled_estimates.csv"))
 
-covid_sites <- sites[file.exists(file.path(sites, "covid_era_coverage.csv"))]
-if (length(covid_sites)) {
-  read_covid <- function(file) {
-    bind_rows(lapply(covid_sites, function(site)
-      readr::read_csv(file.path(site, paste0("covid_era_", file, ".csv")), show_col_types = FALSE)))
+pool_sensitivity <- function(prefix, label) {
+  sensitivity_sites <- sites[file.exists(file.path(sites, paste0(prefix, "_coverage.csv")))]
+  if (!length(sensitivity_sites)) return(invisible(NULL))
+  read_sensitivity <- function(file) {
+    bind_rows(lapply(sensitivity_sites, function(site)
+      readr::read_csv(file.path(site, paste0(prefix, "_", file, ".csv")), show_col_types = FALSE)))
   }
-  for (file in c("coverage", "model_status")) {
-    readr::write_csv(read_covid(file), file.path(output_dir, paste0("site_covid_era_", file, ".csv")))
-  }
-  covid <- read_covid("estimates")
-  readr::write_csv(covid, file.path(output_dir, "site_covid_era_estimates.csv"))
-  pooled_covid <- tibble()
-  if (nrow(covid)) {
+  coverage <- read_sensitivity("coverage")
+  if (prefix == "covid_era" && nrow(distinct(coverage, excluded_start, excluded_end)) != 1L)
+    stop("COVID-era sensitivity returns use different exclusion windows.")
+  readr::write_csv(coverage, file.path(output_dir, paste0("site_", prefix, "_coverage.csv")))
+  readr::write_csv(read_sensitivity("model_status"),
+                   file.path(output_dir, paste0("site_", prefix, "_model_status.csv")))
+  sensitivity <- read_sensitivity("estimates")
+  readr::write_csv(sensitivity, file.path(output_dir, paste0("site_", prefix, "_estimates.csv")))
+  pooled_sensitivity <- tibble()
+  if (nrow(sensitivity)) {
     keys <- c("site", "model", "endpoint", "reference_c", "hot_c")
-    stopifnot(!anyDuplicated(select(covid, all_of(keys))))
-    paired <- bind_rows(full_period = estimates, exclude_covid_era = covid, .id = "scenario") |>
+    stopifnot(!anyDuplicated(select(sensitivity, all_of(keys))))
+    paired <- bind_rows(setNames(list(estimates, sensitivity), c("full_period", label)), .id = "scenario") |>
       supported() |>
       filter(is.finite(log_ratio), is.finite(se), se > 0) |>
       group_by(across(all_of(keys))) |>
@@ -75,9 +79,50 @@ if (length(covid_sites)) {
                     ~ if (all(is.finite(difference_days) & is.finite(difference_se) & difference_se > 0))
                       .x else NA_real_)) |>
       ungroup()
-    pooled_covid <- pool_standard(paired, "scenario")
+    pooled_sensitivity <- pool_standard(paired, "scenario")
   }
-  readr::write_csv(pooled_covid, file.path(output_dir, "pooled_covid_era.csv"))
+  readr::write_csv(pooled_sensitivity, file.path(output_dir, paste0("pooled_", prefix, ".csv")))
+}
+
+pool_sensitivity("covid_era", "exclude_covid_era")
+pool_sensitivity("ed_pathway", "ed_pathway")
+
+parameter_files <- file.path(sites, "temperature_parameters.csv")
+parameters <- bind_rows(lapply(parameter_files[file.exists(parameter_files)], readr::read_csv,
+                              show_col_types = FALSE))
+if (nrow(parameters)) {
+  basis <- paste0("temp_", 1:3)
+  covariance_cols <- paste0("covariance_", basis)
+  stopifnot(!anyDuplicated(select(parameters, site, endpoint, term)))
+  omnibus <- function(d) {
+    sites <- split(d, d$site)
+    precisions <- lapply(sites, function(x) {
+      x <- x[match(basis, x$term), ]
+      covariance <- as.matrix(x[covariance_cols])
+      if (!all(is.finite(covariance)) || !all(is.finite(x$coefficient))) return(NULL)
+      precision <- tryCatch(chol2inv(chol(covariance)), error = function(e) NULL)
+      if (is.null(precision)) return(NULL)
+      list(precision = precision, weighted = precision %*% x$coefficient, n = x$n[1])
+    })
+    precisions <- Filter(Negate(is.null), precisions)
+    if (length(precisions) < 2L) return(tibble())
+    total <- Reduce(`+`, lapply(precisions, "[[", "precision"))
+    weighted <- Reduce(`+`, lapply(precisions, "[[", "weighted"))
+    wald <- drop(crossprod(weighted, solve(total, weighted)))
+    tibble(k = length(precisions), sites = paste(names(precisions), collapse = "+"),
+           n = sum(vapply(precisions, "[[", numeric(1), "n")), df = length(basis),
+           wald, p = pchisq(wald, length(basis), lower.tail = FALSE),
+           method = "common_effect_multivariate_wald")
+  }
+  readr::write_csv(parameters, file.path(output_dir, "site_temperature_parameters.csv"))
+  readr::write_csv(group_modify(group_by(parameters, endpoint), function(d, key) omnibus(d)),
+                   file.path(output_dir, "pooled_temperature_omnibus.csv"))
+}
+
+flow_files <- file.path(sites, "cohort_flow.csv")
+if (any(file.exists(flow_files))) {
+  readr::write_csv(bind_rows(lapply(flow_files[file.exists(flow_files)], readr::read_csv, show_col_types = FALSE)),
+                   file.path(output_dir, "site_cohort_flow.csv"))
 }
 
 landmark_sites <- sites[file.exists(file.path(sites, "sofa_landmark_status.csv"))]
@@ -116,4 +161,49 @@ if (length(landmark_sites)) {
                 pool_landmark("difference_se", "difference_days", "difference in days", ratio = FALSE, vfd_only = TRUE))
   } else tibble()
   readr::write_csv(pooled_landmark, file.path(output_dir, "pooled_sofa_landmark.csv"))
+}
+
+table1_sites <- sites[file.exists(file.path(sites, "table1_continuous_summary.csv"))]
+if (length(table1_sites)) {
+  read_table1 <- function(name) {
+    data <- bind_rows(lapply(table1_sites, function(site)
+      readr::read_csv(file.path(site, paste0("table1_", name, ".csv")), show_col_types = FALSE)))
+    readr::write_csv(data, file.path(output_dir, paste0("site_table1_", name, ".csv")))
+    data
+  }
+  has_discharge_outcomes <- file.exists(file.path(table1_sites, "table1_discharge_outcomes.csv"))
+  if (any(has_discharge_outcomes) && !all(has_discharge_outcomes))
+    stop("Table 1 returns use different export versions. Use matching site exports.")
+  demographics <- read_table1("demographics")
+  distributions <- read_table1("distributions")
+  site_summary <- read_table1("continuous_summary")
+  coverage <- distinct(site_summary, cohort, site, n_cohort) |>
+    group_by(cohort) |>
+    summarise(n_cohort = sum(n_cohort), k = n_distinct(site),
+              sites = paste(sort(site), collapse = "+"), .groups = "drop")
+  pool_table1_counts <- function(data, keys) {
+    data |>
+      group_by(across(all_of(keys))) |>
+      summarise(n = sum(n), .groups = "drop") |>
+      left_join(coverage, by = "cohort", relationship = "many-to-one") |>
+      mutate(percent = if_else(n_cohort > 0, 100 * n / n_cohort, NA_real_))
+  }
+  pooled_demographics <- pool_table1_counts(demographics, c("cohort", "characteristic", "category"))
+  if (all(has_discharge_outcomes)) {
+    pooled_outcomes <- pool_table1_counts(read_table1("discharge_outcomes"), c("cohort", "category"))
+    readr::write_csv(pooled_outcomes, file.path(output_dir, "pooled_table1_discharge_outcomes.csv"))
+  }
+  pooled_continuous <- distributions |>
+    group_by(cohort, characteristic) |>
+    group_modify(function(data, key) {
+      present <- !is.na(data$value)
+      values <- rep(data$value[present], data$n[present])
+      quartiles <- if (length(values)) quantile(values, c(.25, .5, .75), names = FALSE) else rep(NA_real_, 3L)
+      tibble(n_observed = length(values), n_missing = sum(data$n[!present]),
+             q1 = quartiles[1L], median = quartiles[2L], q3 = quartiles[3L])
+    }) |>
+    ungroup() |>
+    left_join(coverage, by = "cohort", relationship = "many-to-one")
+  readr::write_csv(pooled_demographics, file.path(output_dir, "pooled_table1_demographics.csv"))
+  readr::write_csv(pooled_continuous, file.path(output_dir, "pooled_table1_continuous_summary.csv"))
 }

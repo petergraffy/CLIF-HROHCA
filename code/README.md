@@ -34,12 +34,14 @@ macOS/Linux:
 Rscript code/00_install_or_restore_packages.R
 ```
 
-## Aim 2 hospital outcomes pilot
+## Aim 2 hospital outcomes site rerun
 
-With `comorbidity` and `sandwich` installed alongside the usual site R
-dependencies, run the shared cohort builder in Aim 2 mode. It returns
-aggregate CSVs and a model specification. The coordinator can pool site
-estimates with `metafor`.
+Run the shared cohort builder in Aim 2 mode with the usual site R
+dependencies plus `comorbidity` and `sandwich`. The coordinator also needs
+`metafor`. Run both aims against the same CLIF extract and pinned repository
+revision, and record the revision with `git rev-parse HEAD`. Return the entire
+Aim 2 output directory, including `specification.txt`, with the Aim 1 site
+files. The site specification records the R session and package versions.
 
 ```bash
 Rscript code/01_build_ohca_cohort.R --aim2-export output/final/aim2/SITE
@@ -49,11 +51,26 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/a
 - **Population and time.** Start at first ICU entry among eligible probable
   OHCA hospitalizations and follow the index hospital stay through day 28.
   Death uses a timestamp validated against the index stay where possible and
-  the discharge time for recorded hospital deaths otherwise. Hospice and
-  other live exits compete with hospital death. Acute-care transfers are live
-  exits from the index hospital and are counted separately in the audit.
-- **Exposure and adjustment.** Use preceding-day assigned-county maximum
-  temperature and relative humidity. Compare 30°C with 20°C using a common
+  the discharge time for recorded hospital deaths otherwise. Death, hospice,
+  discharge home (including home health), and other known live discharge
+  compete with one another. Home hospice is classified as hospice.
+  Acute-care transfers are other live discharges and counted in the audit.
+- **Table 1 characteristics.** Return the four `table1_*.csv` files with
+  the Aim 2 outputs. They summarize the eligible OHCA, Cox, and VFD cohorts
+  separately. The exporter combines American Indian or Alaska Native and
+  Native Hawaiian or Other Pacific Islander entries into Other before
+  counting demographics. Missing and recorded unknown values remain
+  separate. Discharge outcomes through day 28 split acute-care transfers
+  from other live discharges and show patients with no recorded exit or
+  incomplete follow-up. Exposure summaries use first-ICU hospital-county
+  Tmax and maximum relative humidity on both the day of hospital admission
+  and the preceding day, plus daily LGHAP PM₂.₅ on the admission date.
+  Site medians and quartiles use recorded values. The frequency export
+  uses completed years for age, exact Charlson scores, and exposure values
+  rounded to one decimal place for pooled quantiles. Both continuous exports
+  record missing values for their respective denominators.
+- **Exposure and adjustment.** Use preceding-day first-ICU hospital-county
+  maximum temperature and relative humidity with the same crosswalk as Aim 1. Compare 30°C with 20°C using a common
   natural temperature spline, with additional 31–35°C contrasts from the same
   fit. Pool only sites with at least 10 model observations within 1°C of each
   contrast temperature and both temperatures in the observed range.
@@ -63,22 +80,43 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/a
   the preceding 365 days with index present-on-admission codes. Index codes
   for myocardial infarction, cerebrovascular disease, and hemiplegia are
   excluded from the score because they can reflect the acute event.
-- **Cause-specific Cox.** Fit hospital death, hospice discharge and other live
-  discharge separately with patient-clustered uncertainty. Death or hospice
+- **Cause-specific Cox.** Fit hospital death, hospice, home discharge, and other
+  live discharge separately with patient-clustered uncertainty. Death or hospice
   is a composite sensitivity. If a sparse demographic category causes
   separation, refit all exits at that site with a ridge penalty on the
   demographic indicator coefficients and record both fit statuses.
   Report proportional hazards diagnostics,
   unadjusted Aalen–Johansen estimates, and exploratory adjusted day-28
-  probabilities combining the three exit hazards where all are estimable.
+  probabilities combining the four exit hazards where all are estimable.
   `standardized_cif.csv` gives the adjusted probabilities on days 0–28
-  at 20°C and 30–35°C. The CIF plotting script uses cohort-size weights and
-  shows each supported temperature range with the same sites across its curves.
-- **Day-28 risk differences and observed risk counts.** The plotting script
-  reports adjusted day-28 risk differences as point estimates in percentage
-  points for each supported hot temperature versus 20°C. It sums observed
-  numbers at risk over the exact site set for each column and exports the
-  counts at all available days.
+  at 20°C and 30–35°C. The site also exports the three common temperature
+  coefficients and their cluster-robust covariance matrix for each primary
+  endpoint. The coordinator reports a multivariate common-effect Wald test
+  alongside the random-effects contrast summaries. Each curve uses all patients
+  from the sites supporting that temperature, with site cohort-size weights.
+  The figure displays hospital death, hospice, and discharge home. The
+  site-contribution CSV lists the contributing sites by temperature.
+- **Unadjusted Aalen–Johansen curves.** The site exports daily estimates
+  and observed numbers at risk for the whole analysis cohort and for
+  admissions at or above each observed preceding-day maximum temperature
+  threshold of 20°C and 30–35°C. These cohorts are nested within each site.
+  The coordinator averages site curves using the number of hospitalizations
+  meeting each threshold as weights. A site contributes to a threshold
+  with at least 10 qualifying hospitalizations. The figure shows a risk
+  table by threshold. `--aim2-aj-export` runs just these two site exports
+  when the Cox and VFD outputs already exist.
+- **Day-28 risk differences and observed risk counts.** The site bootstraps
+  patients as clusters with 300 refits by default. Each replicate gives
+  probabilities at both temperatures for a paired risk difference. The site
+  exports standard errors for the curves and risk differences, and records
+  refit status in `cif_bootstrap_status.csv` and `cif_bootstrap_failures.csv`.
+  Standard errors require at least 80% successful refits. The coordinator
+  combines standard errors assuming independence across sites and uses the
+  same cohort-size weights as for the estimates. The CSVs include pointwise
+  95% intervals for all supported curves and day-28 risk differences. The
+  figure shades the 20°C and 30°C curves and shows one observed risk table
+  for the full cohort. For each numerical risk difference, use the same sites
+  and weights at the hot temperature and its 20°C reference.
 - **Ventilator-free days.** The REFER-style index-stay measure is zero for
   hospital death by day 28, and otherwise 28 minus cumulative documented
   invasive ventilation days. Carry invasive support forward up to six hours,
@@ -90,8 +128,8 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/a
   Quasi-Poisson estimates include a ratio and standardized difference in
   mean days, with patient-clustered uncertainty.
 - **COVID-era exclusion sensitivity.** Exclude all index hospital admissions
-  from January 27, 2020 through May 11, 2023, inclusive, using the
-  [U.S. federal public health emergency dates](https://www.cms.gov/about-cms/what-we-do/emergency-response/past-emergencies/infectious-diseases).
+  from March 1, 2020 through December 31, 2021, inclusive, using the REFER
+  study definition.
   Refit the ICU-entry Cox and 28-day VFD models with the same covariates and
   temperature contrasts. Inclusion is based on hospital admission date and
   follow-up for retained admissions runs under the usual day-28 rules.
@@ -100,6 +138,11 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/a
   comparison uses identical supported sites for each full-period and
   COVID-era exclusion contrast. Prehospital prognostic data were
   unavailable for adjustment.
+- **Stricter OHCA phenotype sensitivity.** Refit the ICU-entry Cox and VFD
+  models among patients with an ED-to-ICU or ED-to-procedural-to-ICU pathway
+  under the same present-on-admission and ICU eligibility rules as the main
+  cohort. Return the three `ed_pathway_*.csv` files. The pooled comparison
+  uses the same supported sites for each main and restricted contrast.
 - **24-hour SOFA landmark sensitivity.** Include patients with observed
   index-stay follow-up beyond hour 24. Follow-up starts at hour 24 and ends
   at the first hospital exit, censoring, or ICU day 28. For VFD, count up to
@@ -124,6 +167,8 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/a
 
 ```bash
 Rscript code/post_processing/plot_aim2_cif.R output/final/aim2/adjusted_cif output/final/aim2/SITE1 output/final/aim2/SITE2
+Rscript code/post_processing/plot_aim2_aj.R output/final/aim2/unadjusted_aj output/final/aim2/SITE1 output/final/aim2/SITE2
+Rscript code/post_processing/reconcile_aim_cohorts.R output/final/aim1 output/final/aim2/pooled output/final/aim2/reconciled_cohorts.csv
 ```
 
 ## Site Scripts
@@ -139,7 +184,17 @@ coverage calendar next to the county-day file.
 ```bash
 Rscript code/01_build_ohca_cohort.R --aim1-export output/final/aim1/SITE_county_day.csv
 Rscript code/run_aim1.R output/final/aim1/models output/final/aim1/*_county_day.csv
+Rscript code/post_processing/plot_aim1_figure1.R output/final/aim1/models output/final/aim1/figure2_ohca_dlnm
+Rscript code/post_processing/plot_aim1_comparison.R output/final/aim1/models output/final/aim1/figure_s_icu supplement
 ```
+
+Figure 2 shows the primary OHCA count DLNM and two temperature densities.
+The model-day density uses each fitted site-county-day once. The case
+density weights the hospital-county admission-day maximum by the number
+of OHCA admissions on that day, including admissions with observed
+temperature whose days lack a complete modeling lag history. The figure
+uses the `temperature_distributions.csv` model output. The supplementary
+figure shows the all-ICU count and OHCA with the all-ICU offset.
 
 | Site return | Contents |
 |---|---|

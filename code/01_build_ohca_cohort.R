@@ -90,15 +90,16 @@ collapse_pathway <- function(x) {
 export_args <- commandArgs(trailingOnly = TRUE)
 aim1_export <- length(export_args) == 2L && export_args[[1L]] == "--aim1-export"
 aim2_export <- length(export_args) == 2L && export_args[[1L]] == "--aim2-export"
+aim2_aj_export <- length(export_args) == 2L && export_args[[1L]] == "--aim2-aj-export"
 config <- load_project_config(repo_root)
-if (aim1_export || aim2_export) config$site_name <- Sys.getenv("CLIF_SITE_NAME", unset = config$site_name)
+if (aim1_export || aim2_export || aim2_aj_export) config$site_name <- Sys.getenv("CLIF_SITE_NAME", unset = config$site_name)
 validate_site_name(config, repo_root)
 tables_path <- resolve_tables_path(config)
 file_type <- resolve_file_type(config)
 site_name <- config$site_name %||% Sys.getenv("CLIF_SITE_NAME", unset = "unknown_site")
 
 output_dir <- file.path(repo_root, "output", "intermediate", "cohorts", "ohca")
-if (!aim1_export && !aim2_export) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+if (!aim1_export && !aim2_export && !aim2_aj_export) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
 patient <- read_clif_table(tables_path, file_type, "patient")
 hospitalization <- read_clif_table(tables_path, file_type, "hospitalization")
@@ -278,15 +279,26 @@ if (aim1_export) {
                      as.Date(START_DATE), as.Date(END_DATE) - 1L)
   quit(save = "no")
 }
-ohca <- apply_site_county_assignment(ohca, repo_root, config)
-if (aim2_export) {
+if (aim2_export || aim2_aj_export) {
+  county <- first_icu_hospital_county(ohca, adt_min, repo_root, config)
+  ohca <- ohca |>
+    select(-any_of("county_fips")) |>
+    left_join(select(county, hospitalization_id, county_fips, fallback, ambiguous), by = "hospitalization_id")
+
   source(file.path(repo_root, "code", "aim2_hospital_outcomes.R"))
+  if (aim2_aj_export) {
+    run_aim2_aj_site(export_args[[2L]], ohca, patient, adt_min, repo_root, site_name)
+    quit(save = "no")
+  }
+  source(file.path(repo_root, "code", "aim2_table1.R"))
   source(file.path(repo_root, "code", "aim2_sofa_landmark.R"))
+  source(file.path(repo_root, "code", "aim2_cif_uncertainty.R"))
   run_aim2_site(export_args[[2L]], ohca, hosp_source, patient, diagnosis, adt_min,
                 diagnosis_source, tables_path, file_type, repo_root, site_name)
   quit(save = "no")
 }
 
+ohca <- apply_site_county_assignment(ohca, repo_root, config)
 respiratory <- read_clif_table(tables_path, file_type, "respiratory_support", required = FALSE)
 ohca$imv_any <- 0L
 ohca$imv_duration_hours <- NA_real_

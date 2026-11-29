@@ -3,7 +3,8 @@ aim2_horizon <- 28
 aim2_temp_basis <- list(knots = c(10, 25), Boundary.knots = c(-40, 45))
 aim2_reference_c <- 20
 aim2_hot_temperatures <- 30:35
-aim2_covid_era <- as.Date(c("2020-01-27", "2023-05-11"))
+aim2_covid_era <- as.Date(c("2020-03-01", "2021-12-31"))
+aim2_ed_pathways <- c("ed -> icu", "ed -> procedural -> icu")
 
 aim2_charlson <- function(cohort, hospitalizations, diagnosis, diagnosis_source) {
   index <- transmute(cohort, index_id = hospitalization_id, patient_id, index_start = admission_dttm,
@@ -57,7 +58,7 @@ aim2_charlson <- function(cohort, hospitalizations, diagnosis, diagnosis_source)
            prior_admission_found = hospitalization_id %in% prior$index_id)
 }
 
-aim2_exposures <- function(cohort, root) {
+aim2_exposures <- function(cohort, root, include_table1 = FALSE) {
   counties <- unique(stats::na.omit(cohort$county_fips))
   read_county_weather <- function(file, column) {
     out <- open_dataset(file.path(root, "exposome", file)) |>
@@ -68,12 +69,28 @@ aim2_exposures <- function(cohort, root) {
     stopifnot(!anyDuplicated(select(out, county_fips, exposure_date)))
     out
   }
-  cohort |>
+  tmax <- read_county_weather("daymet_county_tmax_2018_2024_conus.parquet", "tmax_mean_c")
+  rmax <- read_county_weather("daymet_county_rmax_2018_2024.parquet", "rmax_mean_pct")
+  cohort <- cohort |>
     mutate(exposure_date = admission_date - 1L) |>
-    left_join(read_county_weather("daymet_county_tmax_2018_2024_conus.parquet", "tmax_mean_c"),
-              by = c("county_fips", "exposure_date")) |>
-    left_join(read_county_weather("daymet_county_rmax_2018_2024.parquet", "rmax_mean_pct"),
-              by = c("county_fips", "exposure_date"))
+    left_join(tmax, by = c("county_fips", "exposure_date")) |>
+    left_join(rmax, by = c("county_fips", "exposure_date"))
+  if (!include_table1) return(cohort)
+
+  years <- sort(unique(format(cohort$admission_date, "%Y")))
+  pm_files <- file.path(root, "exposome", "lghap_pm25_county",
+                        paste0("lghap_pm25_county_daily_", years, ".parquet"))
+  pm <- open_dataset(pm_files, format = "parquet") |>
+    filter(county_fips %in% counties) |>
+    select(county_fips, date, pm25_ug_m3) |>
+    collect() |>
+    rename(admission_date = date, pm25_admission_ug_m3 = pm25_ug_m3)
+  cohort |>
+    left_join(rename(tmax, admission_date = exposure_date, tmax_admission_c = tmax_mean_c),
+              by = c("county_fips", "admission_date"), relationship = "many-to-one") |>
+    left_join(rename(rmax, admission_date = exposure_date, rmax_admission_pct = rmax_mean_pct),
+              by = c("county_fips", "admission_date"), relationship = "many-to-one") |>
+    left_join(pm, by = c("county_fips", "admission_date"), relationship = "many-to-one")
 }
 
 aim2_exits <- function(cohort, patient, adt) {
@@ -96,11 +113,12 @@ aim2_exits <- function(cohort, patient, adt) {
       outcome = case_when(
         str_detect(disposition, "expired|death|died|deceased") ~ "death",
         str_detect(disposition, "hospice") ~ "hospice",
-        disposition %in% c("home", "home health", "skilled nursing facility (snf)", "skilled nursing facility",
+        disposition %in% c("home", "home health") ~ "home_discharge",
+        disposition %in% c("skilled nursing facility (snf)", "skilled nursing facility",
                            "acute inpatient rehab facility", "rehab", "long term care hospital (ltach)",
                            "ltach", "acute care hospital", "other hospital", "group home", "chemical dependency",
                            "against medical advice (ama)", "assisted living", "psychiatric hospital",
-                           "psychiatric unit", "shelter", "jail", "alive", "discharged alive") ~ "live_discharge",
+                           "psychiatric unit", "shelter", "jail", "alive", "discharged alive") ~ "other_live_discharge",
         TRUE ~ "unknown"
       ),
       validated_death = outcome == "death" & !is.na(patient_death) & patient_death >= first_icu_in &
@@ -151,7 +169,7 @@ aim2_vfd <- function(cohort, respiratory, gap_hours = 6, start_day = 0) {
         event == "death" ~ "hospital_death_28d",
         follow_days < aim2_horizon & (acute_transfer | ltach) ~ "early_acute_transfer_or_ltach",
         follow_days < aim2_horizon & event == "hospice" ~ "early_hospice",
-        follow_days < aim2_horizon & event != "live_discharge" ~ "incomplete_followup",
+        follow_days < aim2_horizon & !event %in% aim2_live_exits ~ "incomplete_followup",
         is.na(n_support_records) ~ "no_observed_respiratory_support",
         follow_days < aim2_horizon & last_support_imv ~ "last_record_on_imv_before_live_discharge",
         TRUE ~ "vfd_observable_with_discharge_assumption"
@@ -169,12 +187,20 @@ aim2_temperature <- function(values) {
   as.data.frame(stats::setNames(as.data.frame(basis), paste0("temp_", seq_len(ncol(basis)))))
 }
 
-aim2_model_data <- function(cohort) {
-  d <- cohort |>
+aim2_patient_cluster <- function(patient_id, hospitalization_id) {
+  if_else(is.na(patient_id) | patient_id == "",
+          paste0("index:", hospitalization_id), paste0("patient:", patient_id))
+}
+
+aim2_followup_data <- function(cohort) {
+  cohort |>
     filter(valid_followup, is.finite(tmax_mean_c), is.finite(rmax_mean_pct)) |>
+    mutate(model_patient = aim2_patient_cluster(patient_id, hospitalization_id))
+}
+
+aim2_model_data <- function(cohort) {
+  d <- aim2_followup_data(cohort) |>
     mutate(
-      model_patient = if_else(is.na(patient_id) | patient_id == "",
-                              paste0("index:", hospitalization_id), paste0("patient:", patient_id)),
       sex = factor(case_when(normalize_category(sex_category) %in% c("male", "m") ~ "Male",
                              normalize_category(sex_category) %in% c("female", "f") ~ "Female",
                              TRUE ~ "Other or unknown")),
@@ -270,6 +296,14 @@ aim2_standardized_exits <- function(d, fits, endpoints) {
   }))
 }
 
+aim2_temperature_parameters <- function(fit, covariance, endpoint, n) {
+  terms <- colnames(aim2_temperature(aim2_reference_c))
+  tibble(endpoint, n, term = terms, coefficient = unname(coef(fit)[terms]),
+         covariance_temp_1 = covariance[terms, terms[1]],
+         covariance_temp_2 = covariance[terms, terms[2]],
+         covariance_temp_3 = covariance[terms, terms[3]])
+}
+
 aim2_vfd_estimates <- function(d, rhs) {
   fit <- glm(reformulate(rhs, response = "vfd"), data = d,
              family = quasipoisson(link = "log"), na.action = na.fail)
@@ -282,7 +316,7 @@ aim2_vfd_estimates <- function(d, rhs) {
     list(mean = mean(fitted_mean), gradient = colMeans(design * fitted_mean))
   }
   reference <- predict_mean(aim2_reference_c)
-  bind_rows(lapply(aim2_hot_temperatures, function(hot) {
+  estimates <- bind_rows(lapply(aim2_hot_temperatures, function(hot) {
     result <- aim2_contrast(fit, covariance, nrow(d), sum(d$event == "death"),
                            "ventilator_free_days", "quasi_poisson", d, hot)
     prediction <- predict_mean(hot)
@@ -293,9 +327,13 @@ aim2_vfd_estimates <- function(d, rhs) {
           difference_days = difference, difference_low = difference - 1.96 * diff_se,
           difference_high = difference + 1.96 * diff_se, difference_se = diff_se)
   }))
+  attr(estimates, "temperature_parameters") <-
+    aim2_temperature_parameters(fit, covariance, "ventilator_free_days", nrow(d))
+  estimates
 }
 
-aim2_exit_endpoints <- c("death", "hospice", "live_discharge")
+aim2_live_exits <- c("home_discharge", "other_live_discharge")
+aim2_exit_endpoints <- c("death", "hospice", aim2_live_exits)
 
 aim2_adjustment <- function(d) {
   baseline <- c("age_at_admission", "sex", "race", "ethnicity", "charlson", "year", "season_sin", "season_cos")
@@ -303,8 +341,8 @@ aim2_adjustment <- function(d) {
   c("temp_1", "temp_2", "temp_3", "splines::ns(rmax_mean_pct, df = 3)", kept)
 }
 
-aim2_exit_models <- function(d, model_terms) {
-  endpoints <- c(aim2_exit_endpoints, "death_or_hospice")
+aim2_exit_models <- function(d, model_terms, endpoints = c(aim2_exit_endpoints, "death_or_hospice"),
+                             force_ridge = FALSE) {
   fit_exits <- function(data, terms) {
     lapply(terms, function(rhs) {
       setNames(lapply(endpoints, function(endpoint)
@@ -312,13 +350,13 @@ aim2_exit_models <- function(d, model_terms) {
                                      warning = function(w) stop(conditionMessage(w))), error = identity)), endpoints)
     })
   }
-  unpenalized <- fit_exits(d, model_terms)
+  unpenalized <- if (!force_ridge) fit_exits(d, model_terms)
   separation <- any(vapply(unlist(unpenalized, recursive = FALSE), function(x)
     inherits(x, "error") && grepl("coefficient may be infinite", conditionMessage(x), fixed = TRUE), logical(1)))
   demographic_terms <- intersect(c("sex", "race", "ethnicity"), model_terms[[1]])
   method <- "unpenalized"
   fits <- unpenalized
-  if (separation && length(demographic_terms)) {
+  if ((separation || force_ridge) && length(demographic_terms)) {
     # Use the same fallback across endpoints and matched model specifications.
     demographics <- model.matrix(reformulate(demographic_terms), data = d)[, -1L, drop = FALSE]
     colnames(demographics) <- paste0("demographic_", seq_len(ncol(demographics)))
@@ -328,6 +366,7 @@ aim2_exit_models <- function(d, model_terms) {
     fits <- fit_exits(d, lapply(model_terms, function(rhs) c(setdiff(rhs, demographic_terms), penalty)))
     method <- "ridge_demographic_nuisance"
   }
+  if (is.null(fits)) fits <- fit_exits(d, model_terms)
   list(data = d, method = method, unpenalized = unpenalized, fits = fits)
 }
 
@@ -372,8 +411,11 @@ aim2_fit_outcomes <- function(d, check_ph = TRUE) {
                        status = if (inherits(vfd, "error")) conditionMessage(vfd) else "ok")
   if (!inherits(vfd, "error")) estimates$vfd <- vfd
 
+  parameters <- lapply(names(fits), function(endpoint)
+    aim2_temperature_parameters(fits[[endpoint]], vcov(fits[[endpoint]]), endpoint, nrow(d)))
   list(estimates = bind_rows(estimates), status = bind_rows(status), fits = fits,
-       cox = cox, vfd_data = d_vfd, ph = bind_rows(ph))
+       cox = cox, vfd_data = d_vfd, ph = bind_rows(ph),
+       temperature_parameters = bind_rows(parameters, attr(vfd, "temperature_parameters")))
 }
 
 aim2_covid_sensitivity <- function(d) {
@@ -390,10 +432,84 @@ aim2_covid_sensitivity <- function(d) {
     excluded_vfd_n = sum(in_era & !is.na(d$vfd)), retained_vfd_n = nrow(fit$vfd_data),
     retained_deaths = sum(retained$event == "death"),
     retained_hospice = sum(retained$event == "hospice"),
-    retained_live_discharge = sum(retained$event == "live_discharge")
+    retained_home_discharge = sum(retained$event == "home_discharge"),
+    retained_live_discharge = sum(retained$event %in% aim2_live_exits)
   )
   list(covid_era_estimates = fit$estimates, covid_era_model_status = fit$status,
        covid_era_coverage = audit)
+}
+
+aim2_ed_sensitivity <- function(d) {
+  ed <- droplevels(filter(d, care_pathway_to_icu %in% aim2_ed_pathways))
+  fit <- aim2_fit_outcomes(ed, check_ph = FALSE)
+  coverage <- tibble(primary_cox_n = nrow(d), ed_cox_n = nrow(ed),
+                     primary_vfd_n = sum(!is.na(d$vfd)), ed_vfd_n = nrow(fit$vfd_data),
+                     ed_deaths = sum(ed$event == "death"), ed_hospice = sum(ed$event == "hospice"),
+                     ed_home_discharge = sum(ed$event == "home_discharge"),
+                     ed_live_discharge = sum(ed$event %in% aim2_live_exits))
+  list(ed_pathway_estimates = fit$estimates, ed_pathway_model_status = fit$status,
+       ed_pathway_coverage = coverage)
+}
+
+aim2_cohort_flow <- function(cohort, d, d_vfd) {
+  stages <- list(eligible_ohca = cohort, hospital_county_assigned = filter(cohort, !is.na(county_fips)),
+                 county_and_valid_followup = filter(cohort, !is.na(county_fips), valid_followup),
+                 cox = d, vfd = d_vfd)
+  bind_rows(lapply(names(stages), function(stage) {
+    x <- stages[[stage]]
+    known <- !is.na(x$patient_id) & nzchar(x$patient_id)
+    patients <- n_distinct(x$patient_id[known])
+    missing <- function(x) normalize_category(x) %in% c("", "unknown", "missing", "not recorded")
+    tibble(stage, n_hospitalizations = nrow(x), n_unique_patients = patients,
+           n_repeat_hospitalizations = sum(known) - patients, n_missing_patient_id = sum(!known),
+           n_single_county_fallback = sum(x$fallback, na.rm = TRUE),
+           n_ambiguous_first_icu_hospital = sum(x$ambiguous, na.rm = TRUE),
+           n_with_multiple_adt_icu_segments = sum(x$n_icu_segments > 1, na.rm = TRUE),
+           n_icu_entry_0_to_lt_24h = sum(x$hours_admission_to_icu >= 0 & x$hours_admission_to_icu < 24, na.rm = TRUE),
+           n_acute_transfer_out_28d = sum(x$event %in% aim2_live_exits & x$acute_transfer),
+           n_missing_sex = sum(missing(x$sex_category)), n_missing_race = sum(missing(x$race_category)),
+           n_missing_ethnicity = sum(missing(x$ethnicity_category)))
+  }))
+}
+
+aim2_aalen_johansen <- function(d) {
+  d$aj_event <- factor(d$event, levels = c("censored", aim2_exit_endpoints))
+  fit <- survival::survfit(survival::Surv(time, aj_event) ~ 1, data = d,
+                           id = hospitalization_id, cluster = model_patient, robust = TRUE)
+  pred <- summary(fit, times = 0:aim2_horizon, extend = TRUE)
+  bind_rows(lapply(seq_along(fit$states), function(i) {
+    tibble(day = pred$time, endpoint = fit$states[[i]], probability = pred$pstate[, i],
+           se = pred$std.err[, i], at_risk = pred$n.risk[, 1], n = nrow(d))
+  }))
+}
+
+aim2_observed_cif <- function(d) {
+  if (!nrow(d)) stop("No eligible Aim 2 follow-up")
+  thresholds <- c(aim2_reference_c, aim2_hot_temperatures)
+  by_threshold <- bind_rows(lapply(thresholds, function(temp) {
+    group <- filter(d, tmax_mean_c >= temp)
+    if (!nrow(group)) return(NULL)
+    mutate(aim2_aalen_johansen(group), threshold_c = temp)
+  }))
+  list(aalen_johansen = aim2_aalen_johansen(d),
+       aalen_johansen_temperature_threshold = by_threshold)
+}
+
+run_aim2_aj_site <- function(output_dir, cohort, patient, adt, root, site) {
+  d <- cohort |>
+    aim2_exposures(root) |>
+    aim2_exits(patient, adt) |>
+    aim2_followup_data()
+  aim2_write_site_tables(aim2_observed_cif(d), output_dir, site)
+}
+
+aim2_write_site_tables <- function(tables, output_dir, site) {
+  dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+  for (name in names(tables)) {
+    table <- tables[[name]]
+    table$site <- rep(site, nrow(table))
+    readr::write_csv(table, file.path(output_dir, paste0(name, ".csv")))
+  }
 }
 
 run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnosis, adt,
@@ -403,7 +519,7 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
   }
   stopifnot(!anyDuplicated(cohort$hospitalization_id))
   cohort <- aim2_charlson(cohort, hospitalizations, diagnosis, diagnosis_source) |>
-    aim2_exposures(root) |>
+    aim2_exposures(root, include_table1 = TRUE) |>
     aim2_exits(patient, adt)
   respiratory <- read_clif_table(tables_path, file_type, "respiratory_support",
                                   columns = c("hospitalization_id", "recorded_dttm", "device_category"),
@@ -418,22 +534,15 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
   if (all(endpoints %in% names(fits))) {
     incidence <- aim2_standardized_exits(primary$cox$data, fits, endpoints)
   }
-  d$aj_event <- factor(d$event, levels = c("censored", endpoints))
-  aj <- survival::survfit(survival::Surv(time, aj_event) ~ 1, data = d,
-                          id = hospitalization_id, cluster = model_patient, robust = TRUE)
-  aj_summary <- summary(aj, times = c(0, 1, 3, 7, 14, 21, 28), extend = TRUE)
-  observed <- bind_rows(lapply(seq_along(aj$states), function(i) {
-    data.frame(day = aj_summary$time, endpoint = aj$states[[i]], probability = aj_summary$pstate[, i],
-               se = aj_summary$std.err[, i], at_risk = aj_summary$n.risk[, 1])
-  }))
-
   audit <- cohort |>
     summarise(eligible_ohca = n(), valid_followup = sum(valid_followup),
               missing_temperature_or_humidity = sum(!is.finite(tmax_mean_c) | !is.finite(rmax_mean_pct)),
               model_cohort = nrow(d), vfd_cohort = nrow(d_vfd),
               hospital_deaths_28d = sum(d$event == "death"), hospice_28d = sum(d$event == "hospice"),
-              live_discharge_28d = sum(d$event == "live_discharge"),
-              acute_transfer_28d = sum(d$event == "live_discharge" & d$acute_transfer),
+              home_discharge_28d = sum(d$event == "home_discharge"),
+              other_live_discharge_28d = sum(d$event == "other_live_discharge"),
+              live_discharge_28d = sum(d$event %in% aim2_live_exits),
+              acute_transfer_28d = sum(d$event %in% aim2_live_exits & d$acute_transfer),
               censored_before_28d = sum(d$event == "censored" & d$time < aim2_horizon),
               prior_admission_found = sum(d$prior_admission_found),
               vfd_deaths_zero = sum(d_vfd$event == "death"),
@@ -441,26 +550,27 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
   tables <- list(estimates = primary$estimates, model_status = primary$status,
                  coverage = audit, vfd_status = count(cohort, vfd_status, name = "n"),
                  proportional_hazards = primary$ph, standardized_cif = incidence,
-                 standardized_day28 = if (nrow(incidence)) filter(incidence, day == aim2_horizon) else incidence,
-                 aalen_johansen = observed)
-  tables <- c(tables, aim2_covid_sensitivity(d), aim2_run_sofa_landmark(d, respiratory, tables_path, file_type))
-  dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
-  for (name in names(tables)) {
-    table <- tables[[name]]
-    table$site <- rep(site, nrow(table))
-    readr::write_csv(table, file.path(output_dir, paste0(name, ".csv")))
-  }
+                 standardized_day28 = if (nrow(incidence)) filter(incidence, day == aim2_horizon) else incidence)
+  tables <- c(tables, aim2_table1(cohort, d, d_vfd), aim2_observed_cif(d), list(cohort_flow = aim2_cohort_flow(cohort, d, d_vfd),
+                           temperature_parameters = primary$temperature_parameters),
+              aim2_cif_uncertainty(d, primary, incidence), aim2_ed_sensitivity(d),
+              aim2_covid_sensitivity(d), aim2_run_sofa_landmark(d, respiratory, tables_path, file_type))
+  aim2_write_site_tables(tables, output_dir, site)
   writeLines(c("Time origin: first ICU admission; horizon: 28 days; all events are from the index hospital stay.",
-               "Exposure: preceding-day assigned-county Tmax and maximum relative humidity.",
+               "Exposure: preceding-day first-ICU hospital-county Tmax and maximum relative humidity.",
+               "Four competing exits: hospital death, hospice (including home hospice), discharge home (including home health), and other known live discharge.",
                paste("Diagnosis table:", diagnosis_source),
                paste("Model adjustment:", paste(aim2_adjustment(d), collapse = " + ")),
                paste("Cox method:", primary$cox$method),
                "VFD: zero for index-stay death by day 28; otherwise 28 minus documented cumulative IMV days.",
                "Six-hour respiratory carry-forward, clipped at the next documentation, observed end, and day 28.",
                "Early eligible live discharges are assumed alive and free from IMV to day 28.",
-               "Adjusted day-28 event probabilities are exploratory point estimates.",
+               "Unadjusted Aalen-Johansen: daily overall and at observed preceding-day Tmax thresholds of 20 and 30-35 C; patient-clustered standard errors.",
+               "CIF uncertainty: within-site patient-cluster bootstrap; paired day-28 risk differences on the same refit.",
+               "Stricter OHCA sensitivity: require an ED-to-ICU or ED-to-procedural-to-ICU pathway.",
+               "Temperature coefficient order: common natural spline with knots 10 and 25 C and boundaries -40 and 45 C.",
                "Prehospital prognostic data were unavailable for adjustment.",
-               sprintf("COVID-era sensitivity excludes hospital admissions from %s through %s, inclusive, using the US federal public health emergency dates.",
+               sprintf("COVID-era sensitivity excludes hospital admissions from %s through %s, inclusive, using the REFER study dates.",
                        aim2_covid_era[1], aim2_covid_era[2]),
                aim2_sofa_specification,
                capture.output(sessionInfo())), file.path(output_dir, "specification.txt"))

@@ -225,7 +225,7 @@ aim2_run_sofa_landmark <- function(d, respiratory, tables_path, file_type) {
     primary_cox_n = nrow(d), excluded_at_or_before_landmark = sum(d$time <= 1),
     death_at_or_before_landmark = sum(d$time <= 1 & d$event == "death"),
     hospice_at_or_before_landmark = sum(d$time <= 1 & d$event == "hospice"),
-    live_exit_at_or_before_landmark = sum(d$time <= 1 & d$event == "live_discharge"),
+    live_exit_at_or_before_landmark = sum(d$time <= 1 & d$event %in% aim2_live_exits),
     censored_at_or_before_landmark = sum(d$time <= 1 & d$event == "censored"),
     landmark_n = nrow(landmark), complete_sofa_n = nrow(complete),
     landmark_vfd_n = sum(!is.na(landmark$vfd)), complete_sofa_vfd_n = sum(!is.na(complete$vfd)),
