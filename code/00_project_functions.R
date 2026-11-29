@@ -114,47 +114,46 @@ resolve_file_type <- function(config) {
   file_type
 }
 
-read_clif_table <- function(tables_path, file_type, table_name, columns = NULL, required = TRUE) {
+read_clif_table <- function(tables_path, file_type, table_name, columns = NULL, required = TRUE,
+                            required_columns = character(), optional_columns = character()) {
   path <- file.path(tables_path, sprintf("clif_%s.%s", table_name, file_type))
   if (!file.exists(path)) {
     if (required) stop("Missing CLIF table: ", path)
     return(NULL)
   }
   message("Reading ", basename(path))
-  if (file_type == "parquet") {
-    if (is.null(columns)) return(arrow::read_parquet(path))
-    available_columns <- names(arrow::open_dataset(path, format = "parquet"))
-    missing_columns <- setdiff(columns, available_columns)
-    selected_columns <- intersect(columns, available_columns)
-    if (length(missing_columns) > 0) {
-      warning(
-        "Missing requested column(s) in ", basename(path), ": ",
-        paste(missing_columns, collapse = ", "),
-        call. = FALSE
-      )
-    }
-    out <- if (length(selected_columns) == 0) {
-      tibble::tibble()
-    } else {
-      arrow::read_parquet(path, col_select = dplyr::all_of(selected_columns))
-    }
-    for (missing_col in missing_columns) out[[missing_col]] <- NA
-    return(out[, columns, drop = FALSE])
+  requested <- unique(c(required_columns, columns, optional_columns))
+  if (!length(requested)) {
+    if (file_type == "parquet") return(arrow::read_parquet(path))
+    return(readr::read_csv(path, show_col_types = FALSE))
   }
-  out <- readr::read_csv(path, show_col_types = FALSE)
-  if (!is.null(columns)) {
-    missing_columns <- setdiff(columns, names(out))
-    if (length(missing_columns) > 0) {
-      warning(
-        "Missing requested column(s) in ", basename(path), ": ",
-        paste(missing_columns, collapse = ", "),
-        call. = FALSE
-      )
-    }
-    for (missing_col in missing_columns) out[[missing_col]] <- NA
-    out <- out[, columns, drop = FALSE]
+
+  available <- if (file_type == "parquet") {
+    names(arrow::open_dataset(path, format = "parquet"))
+  } else {
+    names(readr::read_csv(path, n_max = 0L, show_col_types = FALSE))
   }
-  out
+  missing_required <- setdiff(required_columns, available)
+  if (length(missing_required)) {
+    stop("Missing required column(s) in ", basename(path), ": ", paste(missing_required, collapse = ", "),
+         call. = FALSE)
+  }
+  selected <- intersect(requested, available)
+  missing <- setdiff(columns, available)
+  if (length(missing)) {
+    warning("Missing requested column(s) in ", basename(path), ": ", paste(missing, collapse = ", "),
+            call. = FALSE)
+  }
+
+  out <- if (!length(selected)) {
+    tibble::tibble()
+  } else if (file_type == "parquet") {
+    arrow::read_parquet(path, col_select = dplyr::all_of(selected))
+  } else {
+    readr::read_csv(path, col_select = dplyr::all_of(selected), show_col_types = FALSE)
+  }
+  for (column in missing) out[[column]] <- rep(NA, nrow(out))
+  out[, intersect(requested, names(out)), drop = FALSE]
 }
 
 as_utc_datetime <- function(x) {

@@ -41,4 +41,4 @@ the stricter ED pathway, exclusion of March 1, 2020 through December 31,
 2021, and a 24-hour SOFA landmark.
 
 See the [Aim 2 methods and manuscript plan](docs/aim2_revision.md) and
-the [site return checklist](code/README.md#6-package-and-upload-to-box).
+the [site return checklist](code/README.md#3-review-and-upload-to-box).

@@ -29,5 +29,7 @@ if ("--aim1-models" %in% commandArgs(trailingOnly = TRUE)) {
   packages <- c(packages, "dlnm", "metafor", "fixest")
 }
 install_missing_packages(repo_root, packages)
+missing <- packages[!vapply(packages, requireNamespace, quietly = TRUE, FUN.VALUE = logical(1))]
+if (length(missing)) stop("R package setup failed for: ", paste(missing, collapse = ", "), call. = FALSE)
 
 message("R package setup complete.")

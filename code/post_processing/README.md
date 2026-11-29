@@ -1,6 +1,6 @@
 # Coordinating-center workflow
 
-Collect one [return bundle](../README.md#6-package-and-upload-to-box)
+Collect one [return bundle](../README.md#3-review-and-upload-to-box)
 per site. Review facility linkage, county-day coverage, and the site notes.
 
 Run from the repository root with `arrow`, `dplyr`, `dlnm`, `metafor`,
