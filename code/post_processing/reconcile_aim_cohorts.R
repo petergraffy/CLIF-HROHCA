@@ -5,9 +5,12 @@ args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 3L)
   stop("Usage: Rscript code/post_processing/reconcile_aim_cohorts.R AIM1_RETURN_DIR AIM2_POOLED_DIR OUTPUT_CSV")
 
-read_aim1 <- function(pattern) {
+read_aim1 <- function(pattern, empty = NULL) {
   paths <- list.files(args[1L], pattern = pattern, full.names = TRUE, recursive = TRUE)
-  if (!length(paths)) stop("No Aim 1 files matching ", pattern)
+  if (!length(paths)) {
+    if (!is.null(empty)) return(empty)
+    stop("No Aim 1 files matching ", pattern)
+  }
   bind_rows(lapply(paths, readr::read_csv, show_col_types = FALSE))
 }
 aim1 <- read_aim1("[.]flow[.]csv$") |>
@@ -15,7 +18,9 @@ aim1 <- read_aim1("[.]flow[.]csv$") |>
   transmute(site = site_name, stage = if_else(step == "eligible_ohca_with_county",
                                              "hospital_county_assigned", "eligible_ohca"),
             aim1_n = n_hospitalizations)
-transfers <- read_aim1("[.]transfers[.]csv$") |>
+transfers <- read_aim1("[.]transfers[.]csv$",
+                       empty = tibble(site_name = character(), admission_source = character(),
+                                      ohca_admissions = integer(), n_ohca_acute_transfer_out = integer())) |>
   group_by(site = site_name) |>
   summarise(aim1_outside_hospital_admissions = sum(ohca_admissions[admission_source == "outside_hospital"]),
             aim1_acute_transfer_out_any_time = sum(n_ohca_acute_transfer_out), .groups = "drop")

@@ -1,5 +1,10 @@
 #!/usr/bin/env Rscript
-# Usage from any directory: Rscript code/run_aim1.R OUTPUT_DIR INPUT_CSV ...
+# Fit site models or pool county-day CSVs and results-only RDS files.
+args <- commandArgs(trailingOnly = TRUE)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+root <- dirname(dirname(normalizePath(script)))
+source(file.path(root, "code", "00_project_functions.R"))
+ensure_user_library(root)
 suppressPackageStartupMessages({
   library(arrow)
   library(dplyr)
@@ -8,12 +13,21 @@ suppressPackageStartupMessages({
   library(metafor)
 })
 
-args <- commandArgs(trailingOnly = TRUE)
-if (length(args) < 2L) stop("Usage: Rscript code/run_aim1.R OUTPUT_DIR INPUT_CSV ...")
-script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
-root <- dirname(dirname(normalizePath(script)))
+source(file.path(root, "code", "aim1_subgroup_interactions.R"))
+site_results <- length(args) > 0L && args[[1L]] == "--site-results"
+if (length(args) < 2L || (site_results && length(args) != 3L)) {
+  stop("Usage: Rscript code/run_aim1.R OUTPUT_DIR INPUT_CSV_OR_RDS ...\n",
+       "       Rscript code/run_aim1.R --site-results OUTPUT_RDS COUNTY_DAY_CSV", call. = FALSE)
+}
+if (site_results) args <- args[-1L]
 out <- args[[1L]]
-inputs <- args[-1L]
+paths <- args[-1L]
+results_paths <- paths[grepl("[.]rds$", paths, ignore.case = TRUE)]
+inputs <- setdiff(paths, results_paths)
+stopifnot(!anyDuplicated(paths))
+if (site_results && (length(inputs) != 1L || !grepl("[.]rds$", out, ignore.case = TRUE))) {
+  stop("Site results require one county-day CSV and an output filename ending in .rds.")
+}
 geography <- read.csv(file.path(root, "reference/clif_hospital_geography.csv"),
                       colClasses = "character")
 pm_path <- Sys.getenv("AIM1_PM25_CSV")
@@ -99,61 +113,68 @@ read_panel <- function(path) {
   panel
 }
 
-panels <- lapply(inputs, read_panel)
-stopifnot(!anyDuplicated(vapply(panels, function(x) x$site_name[[1L]], character(1))))
-county_codes <- unique(unlist(lapply(panels, function(x) x$county_fips)))
-read_weather <- function(file, column) {
-  weather <- open_dataset(file.path(root, "exposome", file)) |>
-    filter(geoid %in% county_codes) |>
-    select(geoid, date, all_of(column)) |>
-    collect() |>
-    rename(county_fips = geoid)
-  stopifnot(!anyDuplicated(weather[c("county_fips", "date")]))
-  weather
-}
-weather <- full_join(
-  read_weather("daymet_county_tmax_2018_2024_conus.parquet", "tmax_mean_c"),
-  read_weather("daymet_county_rmax_2018_2024.parquet", "rmax_mean_pct"),
-  by = c("county_fips", "date")
-)
-pm_columns <- c("county_fips", "date", "pm25_ug_m3")
-if (nzchar(lghap_dir)) {
-  study_years <- sort(unique(unlist(lapply(panels, function(d) format(d$date, "%Y")))))
-  pm_files <- file.path(lghap_dir, paste0("lghap_pm25_county_daily_", study_years, ".parquet"))
-  missing_files <- pm_files[!file.exists(pm_files)]
-  if (length(missing_files)) {
-    stop("Missing daily LGHAP release files: ", paste(basename(missing_files), collapse = ", "))
+load_aim1_panels <- function(inputs) {
+  if (!length(inputs)) return(list(panels = list(), pm_files = character()))
+  panels <- lapply(inputs, read_panel)
+  stopifnot(!anyDuplicated(vapply(panels, function(x) x$site_name[[1L]], character(1))))
+  county_codes <- unique(unlist(lapply(panels, function(x) x$county_fips)))
+  read_weather <- function(file, column) {
+    weather <- open_dataset(file.path(root, "exposome", file)) |>
+      filter(geoid %in% county_codes) |>
+      select(geoid, date, all_of(column)) |>
+      collect() |>
+      rename(county_fips = geoid)
+    stopifnot(!anyDuplicated(weather[c("county_fips", "date")]))
+    weather
   }
-  pm <- bind_rows(lapply(pm_files, function(path) {
-    open_dataset(path, format = "parquet") |>
-      filter(county_fips %in% county_codes) |>
-      select(all_of(pm_columns)) |>
-      collect()
-  }))
-} else {
-  pm_files <- pm_path
-  pm <- read.csv(pm_path, colClasses = c(county_fips = "character"))
+  weather <- full_join(
+    read_weather("daymet_county_tmax_2018_2024_conus.parquet", "tmax_mean_c"),
+    read_weather("daymet_county_rmax_2018_2024.parquet", "rmax_mean_pct"),
+    by = c("county_fips", "date")
+  )
+  pm_columns <- c("county_fips", "date", "pm25_ug_m3")
+  if (nzchar(lghap_dir)) {
+    study_years <- sort(unique(unlist(lapply(panels, function(d) format(d$date, "%Y")))))
+    pm_files <- file.path(lghap_dir, paste0("lghap_pm25_county_daily_", study_years, ".parquet"))
+    missing_files <- pm_files[!file.exists(pm_files)]
+    if (length(missing_files)) {
+      stop("Missing daily LGHAP release files: ", paste(basename(missing_files), collapse = ", "))
+    }
+    pm <- bind_rows(lapply(pm_files, function(path) {
+      open_dataset(path, format = "parquet") |>
+        filter(county_fips %in% county_codes) |>
+        select(all_of(pm_columns)) |>
+        collect()
+    }))
+  } else {
+    pm_files <- pm_path
+    pm <- read.csv(pm_path, colClasses = c(county_fips = "character"))
+  }
+  if (!all(pm_columns %in% names(pm))) stop("PM2.5 input requires county_fips, date, and pm25_ug_m3.")
+  pm$date <- as.Date(pm$date, format = "%Y-%m-%d")
+  stopifnot(is.numeric(pm$pm25_ug_m3), !anyNA(pm$date), !anyNA(pm$county_fips),
+            all(grepl("^[0-9]{5}$", pm$county_fips)),
+            !anyDuplicated(select(pm, county_fips, date)),
+            all(is.na(pm$pm25_ug_m3) | (is.finite(pm$pm25_ug_m3) & pm$pm25_ug_m3 >= 0)))
+  if (!any(pm$county_fips %in% county_codes & !is.na(pm$pm25_ug_m3))) {
+    stop("PM2.5 input contains no concentrations for the analysis counties.")
+  }
+  weather <- left_join(weather, select(pm, all_of(pm_columns)), by = c("county_fips", "date"))
+  panels <- lapply(panels, function(d) {
+    d |>
+      left_join(weather, by = c("county_fips", "date")) |>
+      arrange(county_fips, date) |>
+      mutate(time_index = as.numeric(date - min(date)), year = factor(format(date, "%Y")),
+             month = format(date, "%m"), dow = factor(format(date, "%u")),
+             match_id = interaction(county_fips, year, month, dow),
+             observed = !is.na(ohca_admissions) & !is.na(n_icu_admissions) &
+               site_status %in% c("reporting", "unknown"))
+  })
+  list(panels = panels, pm_files = pm_files)
 }
-if (!all(pm_columns %in% names(pm))) stop("PM2.5 input requires county_fips, date, and pm25_ug_m3.")
-pm$date <- as.Date(pm$date, format = "%Y-%m-%d")
-stopifnot(is.numeric(pm$pm25_ug_m3), !anyNA(pm$date), !anyNA(pm$county_fips),
-          all(grepl("^[0-9]{5}$", pm$county_fips)),
-          !anyDuplicated(select(pm, county_fips, date)),
-          all(is.na(pm$pm25_ug_m3) | (is.finite(pm$pm25_ug_m3) & pm$pm25_ug_m3 >= 0)))
-if (!any(pm$county_fips %in% county_codes & !is.na(pm$pm25_ug_m3))) {
-  stop("PM2.5 input contains no concentrations for the analysis counties.")
-}
-weather <- left_join(weather, select(pm, all_of(pm_columns)), by = c("county_fips", "date"))
-panels <- lapply(panels, function(d) {
-  d |>
-    left_join(weather, by = c("county_fips", "date")) |>
-    arrange(county_fips, date) |>
-    mutate(time_index = as.numeric(date - min(date)), year = factor(format(date, "%Y")),
-           month = format(date, "%m"), dow = factor(format(date, "%u")),
-           match_id = interaction(county_fips, year, month, dow),
-           observed = !is.na(ohca_admissions) & !is.na(n_icu_admissions) &
-             site_status %in% c("reporting", "unknown"))
-})
+loaded <- load_aim1_panels(inputs)
+panels <- loaded$panels
+pm_files <- loaded$pm_files
 
 pm_models <- c("pm25_matched_baseline", "pm25_adjusted")
 specs <- data.frame(
@@ -163,6 +184,78 @@ specs <- data.frame(
             "case_crossover", "ed_pathway", pm_models),
   stringsAsFactors = FALSE
 )
+aim1_input_hashes <- function(paths) {
+  text_copy <- tempfile()
+  on.exit(unlink(text_copy))
+  vapply(paths, function(path) {
+    if (grepl("[.](R|csv)$", path)) {
+      lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
+      # Hash the same source text on LF and CRLF checkouts.
+      connection <- file(text_copy, open = "wb")
+      tryCatch(writeLines(lines, connection, useBytes = TRUE), finally = close(connection))
+      path <- text_copy
+    }
+    unname(tools::md5sum(path))
+  }, character(1), USE.NAMES = FALSE)
+}
+signature <- NULL
+if (site_results || length(results_paths)) {
+  if (nzchar(historical_dir) || nzchar(pm_path) ||
+      normalizePath(lghap_dir, mustWork = TRUE) != file.path(root, "exposome", "lghap_pm25_county")) {
+    stop("Model-results pooling uses the bundled weather and LGHAP files and the standard county linkage.")
+  }
+  signature_files <- c(
+    "code/run_aim1.R", "code/aim1_subgroup_interactions.R", "code/01_build_ohca_cohort.R",
+    "code/00_project_functions.R", "code/aim1_hospital_county_export.R",
+    "reference/clif_hospital_geography.csv",
+    "exposome/daymet_county_tmax_2018_2024_conus.parquet",
+    "exposome/daymet_county_rmax_2018_2024.parquet",
+    sprintf("exposome/lghap_pm25_county/lghap_pm25_county_daily_%d.parquet", 2018:2024)
+  )
+  hashes <- aim1_input_hashes(file.path(root, signature_files))
+  stopifnot(!anyNA(hashes))
+  signature <- list(hot_c = hot, reference_c = cold, files = setNames(hashes, signature_files))
+}
+
+local_sites <- vapply(panels, function(panel) panel$site_name[[1L]], character(1))
+# Share an explicit allowlist of summaries. Never serialize the fit or the daily panel.
+fit_fields <- c("estimates", "coefficients", "covariance", "reference_sensitivity",
+                "partial_lags", "individual_lags", "temperature_support", "temp_range")
+read_site_results <- function(path) {
+  result <- readRDS(path)
+  site <- result$site
+  if (!identical(result$format_version, 1L) || length(site) != 1L ||
+      !site %in% geography$site_name || !identical(result$signature, signature)) {
+    stop("Incompatible Aim 1 site results: ", path, ". Check the release, exposure files and target temperature.")
+  }
+  model_labels <- vapply(result$fits, function(fit) {
+    stopifnot(identical(names(fit), fit_fields), nrow(fit$estimates) == 1L,
+              identical(fit$estimates$site, site), identical(fit$estimates$source, "county_export"),
+              length(fit$coefficients) == length(temp_basis$knots) + 1L,
+              identical(dim(fit$covariance), rep(length(fit$coefficients), 2L)))
+    fit$estimates$model
+  }, character(1))
+  stopifnot(all(model_labels %in% specs$model), !anyDuplicated(model_labels),
+            all(result$status$site == site), all(result$coverage$site_name == site),
+            all(result$subgroups$subgroup_site_estimates$site == site),
+            all(result$subgroups$subgroup_model_status$site == site))
+  result
+}
+
+returned <- lapply(results_paths, read_site_results)
+returned_sites <- vapply(returned, "[[", character(1), "site")
+all_sites <- c(local_sites, returned_sites)
+if (anyDuplicated(all_sites)) {
+  stop("Supply exactly one Aim 1 return per site and temperature: ",
+       paste(unique(all_sites[duplicated(all_sites)]), collapse = ", "))
+}
+# Match the command-line site order in output labels and meta-analyses.
+sites_in_order <- all_sites[match(paths, c(inputs, results_paths))]
+if (site_results &&
+    (any(panels[[1L]]$source != "county_export") || !file.exists(paste0(inputs, ".coverage.csv")))) {
+  stop("Site results require the current county-day export and its reviewed coverage calendar.")
+}
+
 fit_site <- function(d, model) {
   lag <- switch(model, lag_0_1 = c(0, 1), lag_0_2 = c(0, 2),
                 lag_1_5 = c(1, 5), lag_0_10 = c(0, 10), c(0, 5))
@@ -273,7 +366,7 @@ fit_site <- function(d, model) {
     next_day <- transform(r, date = date + 1)
     pairs <- inner_join(r, next_day, by = c("county_fips", "date"))
     if (nrow(pairs) > 2L) lag1_acf <- cor(pairs$pearson.x, pairs$pearson.y)
-    if (model %in% c("ohca_count", "icu_offset", "all_icu_count")) {
+    if (!site_results && model %in% c("ohca_count", "icu_offset", "all_icu_count")) {
       # Sum the contrast's estimating-function contributions within date,
       # preserving same-day dependence across counties and health systems.
       histories <- rbind(rep(high, diff(lag) + 1L), rep(ref, diff(lag) + 1L))
@@ -300,7 +393,7 @@ fit_site <- function(d, model) {
     data.frame(site = d$site_name[[1L]], temp_c = sort(unique(bins)),
                observations = as.integer(table(bins)))
   },
-  county_day_temperatures = if (model == "ohca_count") {
+  county_day_temperatures = if (!site_results && model == "ohca_count") {
     count(tibble(site = d$site_name[[1L]], temp_c = temp), site, temp_c, name = "observations")
   },
   temp_range = temp_range, daily_influence = daily_influence)
@@ -320,8 +413,55 @@ for (d in panels) {
     }
   }
 }
+summarize_aim1_coverage <- function(panels) {
+  if (!length(panels)) return(tibble())
+  bind_rows(panels) |>
+    group_by(site_name, county_fips, source) |>
+    summarise(start = min(date), end = max(date), calendar_days = n(), observed_days = sum(observed),
+              inferred_zero_icu_days = sum(inferred_zero),
+              confirmed_zero_icu_days = sum(confirmed_zero),
+              incomplete_days = sum(site_status == "incomplete"),
+              not_reporting_days = sum(site_status == "not_reporting"),
+              inactive_days = sum(site_status == "inactive"),
+              unknown_empty_days = sum(site_status == "unknown" & is.na(n_icu_admissions)),
+              zero_ohca_days = sum(observed & ohca_admissions == 0),
+              missing_tmax = sum(is.na(tmax_mean_c)), missing_rmax = sum(is.na(rmax_mean_pct)),
+              missing_pm25 = sum(is.na(pm25_ug_m3)), n_ohca = sum(ohca_admissions, na.rm = TRUE),
+              n_icu = sum(n_icu_admissions, na.rm = TRUE), .groups = "drop")
+}
+
+audit <- summarize_aim1_coverage(panels)
+subgroup_outputs <- fit_aim1_subgroups(inputs, panels, temp_basis, hot, cold)
+if (site_results) {
+  result <- list(format_version = 1L, site = local_sites[[1L]], signature = signature,
+                 fits = lapply(fits, function(fit) fit[fit_fields]), status = bind_rows(status),
+                 subgroups = subgroup_outputs, coverage = audit,
+                 software = c(R = as.character(getRversion()),
+                              vapply(c("dplyr", "dlnm", "metafor", "fixest"), function(package) {
+                                if (requireNamespace(package, quietly = TRUE))
+                                  as.character(packageVersion(package)) else NA_character_
+                              }, character(1))))
+  dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
+  saveRDS(result, out)
+  message("Wrote Aim 1 site model results to ", out)
+  quit(save = "no")
+}
+
+by_site_order <- function(x, site_column = "site") {
+  if (!nrow(x)) return(x)
+  x[order(match(x[[site_column]], sites_in_order)), , drop = FALSE]
+}
+for (result in returned) {
+  fits <- c(fits, result$fits)
+  subgroup_outputs <- Map(bind_rows, subgroup_outputs, result$subgroups)
+}
+fit_site_names <- vapply(fits, function(fit) fit$estimates$site, character(1))
+fits <- fits[order(match(fit_site_names, sites_in_order))]
+status_table <- by_site_order(bind_rows(bind_rows(status), bind_rows(lapply(returned, "[[", "status"))))
+audit <- by_site_order(bind_rows(audit, bind_rows(lapply(returned, "[[", "coverage"))), "site_name")
+subgroup_outputs <- lapply(subgroup_outputs, by_site_order)
 est <- bind_rows(lapply(fits, "[[", "estimates"))
-if (!nrow(est)) stop("No models estimable. ", paste(unique(bind_rows(status)$status), collapse = "; "))
+if (!nrow(est)) stop("No models estimable. ", paste(unique(status_table$status), collapse = "; "))
 pool <- function(x) {
   model <- rma.uni(yi = log_rr, sei = se, data = x, method = "REML", test = "adhoc")
   data.frame(k = nrow(x), sites = paste(x$site, collapse = "+"), rr = exp(as.numeric(coef(model))),
@@ -348,8 +488,7 @@ for (name in unique(est$model)) {
   }
 }
 pooled_estimates <- bind_rows(pooled)
-source(file.path(root, "code", "aim1_subgroup_interactions.R"))
-subgroup_outputs <- run_aim1_subgroups(inputs, panels, temp_basis, hot, cold, pool)
+subgroup_pooled <- pool_aim1_subgroups(subgroup_outputs$subgroup_site_estimates, pool)
 reference_estimates <- bind_rows(lapply(fits, "[[", "reference_sensitivity"))
 pooled_references <- data.frame()
 if (nrow(reference_estimates)) {
@@ -399,20 +538,6 @@ pm_summary <- pm_estimates |>
   select(-model) |>
   tidyr::pivot_wider(names_from = adjustment, values_from = c(supported, rr, low, high),
                     names_glue = "{adjustment}_{.value}")
-audit <- bind_rows(panels) |>
-  group_by(site_name, county_fips, source) |>
-  summarise(start = min(date), end = max(date), calendar_days = n(), observed_days = sum(observed),
-            inferred_zero_icu_days = sum(inferred_zero),
-            confirmed_zero_icu_days = sum(confirmed_zero),
-            incomplete_days = sum(site_status == "incomplete"),
-            not_reporting_days = sum(site_status == "not_reporting"),
-            inactive_days = sum(site_status == "inactive"),
-            unknown_empty_days = sum(site_status == "unknown" & is.na(n_icu_admissions)),
-            zero_ohca_days = sum(observed & ohca_admissions == 0),
-            missing_tmax = sum(is.na(tmax_mean_c)), missing_rmax = sum(is.na(rmax_mean_pct)),
-            missing_pm25 = sum(is.na(pm25_ug_m3)), n_ohca = sum(ohca_admissions, na.rm = TRUE),
-            n_icu = sum(n_icu_admissions, na.rm = TRUE), .groups = "drop")
-
 date_hac <- function(selected, model) {
   series <- lapply(selected, "[[", "daily_influence")
   dates <- do.call(c, lapply(series, "[[", "date"))
@@ -439,7 +564,8 @@ date_hac <- function(selected, model) {
 hac <- list()
 for (model_name in c("ohca_count", "icu_offset", "all_icu_count")) {
   selected <- Filter(function(x) x$estimates$model == model_name && x$estimates$supported &&
-                       x$estimates$source != "archived_flagship_proxy", fits)
+                       x$estimates$source != "archived_flagship_proxy" &&
+                       !is.null(x$daily_influence), fits)
   if (length(selected) >= 2L) hac[[model_name]] <- date_hac(selected, model_name)
 }
 
@@ -495,14 +621,24 @@ coefficients <- bind_rows(lapply(fits, function(x) {
 covariances <- bind_rows(lapply(fits, function(x)
   cbind(site = x$estimates$site, model = x$estimates$model, as.data.frame(as.table(x$covariance)))))
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
-county_day_temperatures <- bind_rows(lapply(count_fits, "[[", "county_day_temperatures")) |>
-  mutate(population = "county_days")
-admission_temperatures <- bind_rows(panels) |>
-  filter(ohca_admissions > 0, is.finite(tmax_mean_c)) |>
-  group_by(site = site_name, temp_c = tmax_mean_c) |>
-  summarise(observations = sum(ohca_admissions), .groups = "drop") |>
-  mutate(population = "ohca_admissions")
-outputs <- list(site_estimates = est, model_status = bind_rows(status), coverage = audit,
+temperature_distributions <- tibble(site = character(), temp_c = numeric(),
+                                    observations = numeric(), population = character())
+if (length(panels)) {
+  local_count_fits <- Filter(function(fit) !is.null(fit$county_day_temperatures), count_fits)
+  county_day_temperatures <- bind_rows(lapply(local_count_fits, "[[", "county_day_temperatures")) |>
+    mutate(population = "county_days")
+  admission_temperatures <- bind_rows(panels) |>
+    filter(ohca_admissions > 0, is.finite(tmax_mean_c)) |>
+    group_by(site = site_name, temp_c = tmax_mean_c) |>
+    summarise(observations = sum(ohca_admissions), .groups = "drop") |>
+    mutate(population = "ohca_admissions")
+  temperature_distributions <- bind_rows(temperature_distributions, county_day_temperatures,
+                                         admission_temperatures)
+}
+return_types <- data.frame(site = sites_in_order,
+                           return_type = ifelse(sites_in_order %in% local_sites, "county_day", "model_results"))
+outputs <- list(site_estimates = est, model_status = status_table, coverage = audit,
+                site_return_types = return_types,
                 pooled_estimates = pooled_estimates, pm25_sensitivity = pm_summary,
                 site_reference_sensitivity = reference_estimates,
                 pooled_reference_sensitivity = pooled_references,
@@ -512,16 +648,16 @@ outputs <- list(site_estimates = est, model_status = bind_rows(status), coverage
                 shared_date_sensitivity = bind_rows(hac),
                 pooled_curve = bind_rows(curves), site_curves = site_curves,
                 temperature_support = bind_rows(lapply(count_fits, "[[", "temperature_support")),
-                temperature_distributions = bind_rows(county_day_temperatures, admission_temperatures),
+                temperature_distributions = temperature_distributions,
                 all_icu_pooled_curve = all_icu_pooled, all_icu_site_curves = make_site_curves(all_icu_fits),
                 all_icu_temperature_support = bind_rows(lapply(all_icu_fits, "[[", "temperature_support")),
                 offset_pooled_curve = offset_pooled, offset_site_curves = make_site_curves(offset_fits),
                 offset_temperature_support = bind_rows(lapply(offset_fits, "[[", "temperature_support")),
                 reduced_coefficients = coefficients,
                 reduced_covariances = covariances)
-outputs <- c(outputs, subgroup_outputs)
+outputs <- c(outputs, subgroup_outputs, list(subgroup_pooled_estimates = subgroup_pooled))
 for (name in names(outputs)) write.csv(outputs[[name]], file.path(out, paste0(name, ".csv")), row.names = FALSE)
-sources <- c(inputs, file.path(root, "reference/clif_hospital_geography.csv"),
+sources <- c(paths, file.path(root, "reference/clif_hospital_geography.csv"),
              Sys.glob(file.path(root, "exposome", "daymet_county_*2018_2024*.parquet")),
              pm_files)
 coverage_sources <- paste0(inputs, ".coverage.csv")

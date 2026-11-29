@@ -21,9 +21,13 @@ repo_root <- normalizePath(file.path(dirname(get_script_path()), ".."), winslash
 
 source(file.path(repo_root, "code", "00_project_functions.R"))
 
-install_missing_packages(repo_root, c(
+packages <- c(
   "arrow", "dplyr", "jsonlite", "lubridate", "readr", "stringr", "tidyr",
   "comorbidity", "survival", "sandwich"
-))
+)
+if ("--aim1-models" %in% commandArgs(trailingOnly = TRUE)) {
+  packages <- c(packages, "dlnm", "metafor", "fixest")
+}
+install_missing_packages(repo_root, packages)
 
 message("R package setup complete.")

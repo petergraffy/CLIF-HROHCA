@@ -1,19 +1,19 @@
 # CLIF-HROHCA site rerun
 
-Run both aims locally against the **same CLIF 2.1 extract**. Aim 1 exports
-daily adult ICU and OHCA counts for the coordinating center to model. Aim 2
-fits the 28-day hospital outcomes and ventilator-free-days models at your
-site and exports aggregate results. Return one bundle containing **39
-generated files and one site notes file**.
+Run both aims against the **same CLIF 2.1 extract**. For Aim 1, return
+county-day counts for the coordinating center to model, or fit the same
+models locally and return summaries if your site needs to keep daily counts
+local. Aim 2 always fits the 28-day outcomes and ventilator-free-days models
+at your site and returns aggregate results.
 
 ## 1. Set up the rerun
 
-1. From the repository root, use the analysis revision below and record the
-   result of `git rev-parse HEAD` in your site notes. Use a fresh checkout or
-   fetch the revision if it is missing locally.
+1. From the repository root, check out the release revision supplied by the
+   coordinating center for this rerun. Replace `RELEASE_SHA` with that
+   revision and record the result of `git rev-parse HEAD` in your site notes.
 
    ```sh
-   git switch --detach c021a3fb644de2b0f69a4a5b81ac98632249c22d
+   git switch --detach RELEASE_SHA
    git rev-parse HEAD
    ```
 
@@ -39,15 +39,12 @@ generated files and one site notes file**.
      for the SOFA sensitivity. Note any unavailable or partially covered
      tables in your return.
 
-4. Install missing R packages from the repository root. Both commands use
-   the repository's local R library. Run the one for your shell.
+4. Install missing R packages from the repository root. Run the first command
+   for a county-day return, or the second for a model-results-only return.
 
    ```sh
-   Rscript -e 'source("code/00_project_functions.R"); install_missing_packages(".", c("arrow", "dplyr", "jsonlite", "lubridate", "readr", "stringr", "tidyr", "comorbidity", "survival", "sandwich"))'
-   ```
-
-   ```powershell
-   'source("code/00_project_functions.R"); install_missing_packages(".", c("arrow", "dplyr", "jsonlite", "lubridate", "readr", "stringr", "tidyr", "comorbidity", "survival", "sandwich"))' | Rscript -
+   Rscript code/00_install_or_restore_packages.R
+   Rscript code/00_install_or_restore_packages.R --aim1-models
    ```
 
 ## 2. Verify facility-to-county linkage
@@ -76,15 +73,23 @@ check and generate return copies with OHCA counts.
 
 ## 3. Run both exports
 
-Run these two commands from the repository root. Check that each command
-finishes successfully and that its files match the checklist below. The
-full Aim 2 run includes the Aalen–Johansen outputs and uses 300 patient-cluster
-bootstrap refits by default. Leave `CLIF_AIM2_BOOTSTRAP_REPS` unset.
-The coordinating center will fit Aim 1 models and
-produce the pooled results and figures.
+Choose one Aim 1 command for your return type. Both generate the same inputs.
+The model-results-only command keeps all county-day files outside the return
+folder. Complete the coverage calendar before fitting the models locally.
 
 ```sh
+# Aim 1 county-day return
 Rscript code/01_build_ohca_cohort.R --aim1-export output/final/site_rerun/SITE/aim1/SITE_county_day.csv
+
+# Aim 1 model-results-only return
+Rscript code/01_build_ohca_cohort.R --aim1-export output/final/site_local/SITE/SITE_county_day.csv
+```
+
+For Aim 2, run the same command for either Aim 1 return type. The
+full Aim 2 run includes the Aalen–Johansen outputs and uses 300 patient-cluster
+bootstrap refits by default. Leave `CLIF_AIM2_BOOTSTRAP_REPS` unset.
+
+```sh
 Rscript code/01_build_ohca_cohort.R --aim2-export output/final/site_rerun/SITE/aim2
 ```
 
@@ -105,6 +110,33 @@ and keep county FIPS as five-character text, including leading zeros.
 Use reporting records to establish completeness even when the file shows
 admissions. Explain any gaps or changes in facility coverage in the site notes.
 
+### Fit Aim 1 locally for a model-results-only return
+
+Use the bundled weather and LGHAP files, and leave `AIM1_PM25_CSV`,
+`AIM1_LGHAP_DIR`, and `AIM1_HISTORICAL_DIR` unset. Run each hot contrast
+from 30°C through 35°C. Check that all six files were generated.
+
+macOS/Linux:
+
+```sh
+for hot in 30 31 32 33 34 35; do
+  AIM1_HOT_C="$hot" Rscript code/run_aim1.R --site-results \
+    "output/final/site_rerun/SITE/aim1/SITE_aim1_${hot}c.rds" \
+    "output/final/site_local/SITE/SITE_county_day.csv" || break
+done
+```
+
+Windows PowerShell:
+
+```powershell
+foreach ($hot in 30..35) {
+  $env:AIM1_HOT_C = "$hot"
+  Rscript code/run_aim1.R --site-results "output/final/site_rerun/SITE/aim1/SITE_aim1_${hot}c.rds" "output/final/site_local/SITE/SITE_county_day.csv"
+  if ($LASTEXITCODE -ne 0) { break }
+}
+Remove-Item Env:AIM1_HOT_C -ErrorAction SilentlyContinue
+```
+
 ## 4. Return one bundle
 
 Zip the `output/final/site_rerun/SITE/` folder as
@@ -115,7 +147,7 @@ or sensitivity cannot be estimated. A header-only results file can be
 expected when its associated status file documents the reason. Keep local
 CLIF tables, configuration, row-level outputs, and run logs at your site.
 
-### Aim 1 — seven CSVs in `aim1/`
+### Aim 1 county-day option — seven CSVs in `aim1/`
 
 | Filename | Contents |
 |---|---|
@@ -126,6 +158,19 @@ CLIF tables, configuration, row-level outputs, and run logs at your site.
 | `SITE_county_day.csv.transfers.csv` | Counts by admission source, acute-care transfers out, and ADT hospital ID coverage. |
 | `SITE_county_day.csv.subgroups.csv` | Age, sex, race, and ethnicity counts with subgroup-specific ICU denominators. |
 | `SITE_county_day.csv.hospital_linkage.csv` | Facility linkage, county assignments, confirmation flags, and ICU/OHCA counts. |
+
+### Aim 1 model-results-only option — six RDS files and three CSVs in `aim1/`
+
+| Exact filenames | Contents |
+|---|---|
+| `SITE_aim1_30c.rds`, `SITE_aim1_31c.rds`, `SITE_aim1_32c.rds`, `SITE_aim1_33c.rds`, `SITE_aim1_34c.rds`, `SITE_aim1_35c.rds` | Model estimates, reduced coefficients and covariance matrices, counts of modeled county-days by temperature bin, subgroup contrasts, fit status, and county-level coverage totals. |
+| `SITE_county_day.csv.audit.csv`, `SITE_county_day.csv.flow.csv`, `SITE_county_day.csv.hospital_linkage.csv` | Copy these three aggregate files from the local Aim 1 folder into the return folder. |
+
+Keep the base county-day CSV and its daily coverage, transfer, and subgroup
+sidecars in `output/final/site_local/SITE/`. The coordinating center pools
+model-results-only and county-day returns together. Shared-date uncertainty,
+daily transfer summaries, and admission-temperature densities use the subset
+of sites that return county-day files.
 
 ### Aim 2 — 31 CSVs and one TXT in `aim2/`
 
@@ -144,7 +189,7 @@ CLIF tables, configuration, row-level outputs, and run logs at your site.
 
 ### Site notes — one TXT beside the two folders
 
-Create `SITE_rerun_notes.txt` with the site label, Git commit SHA, CLIF
+Create `SITE_rerun_notes.txt` with the site label, Aim 1 return type, Git commit SHA, CLIF
 version, extract date or internal version, and run date. Record facility and
 county confirmations or unresolved flags, known reporting gaps and which
 periods you could verify, and any missing inputs, deviations, or failed

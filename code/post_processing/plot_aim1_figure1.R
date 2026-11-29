@@ -12,8 +12,8 @@ site <- read_model("site_curves.csv")
 pooled <- filter(read_model("pooled_curve.csv"), set == "county_linked")
 dist <- read_model("temperature_distributions.csv")
 stopifnot(nrow(site) > 0, nrow(pooled) > 0,
-          all(c("county_days", "ohca_admissions") %in% dist$population),
           all(is.finite(dist$temp_c) & dist$observations > 0))
+has_densities <- all(c("county_days", "ohca_admissions") %in% dist$population)
 reference <- unique(pooled$reference_c)
 stopifnot(length(reference) == 1L)
 
@@ -30,17 +30,21 @@ weights <- setNames(ifelse(series == "Pooled", 1.1, 0.62), series)
 
 # Use the same bandwidth and temperature range so the two densities are comparable.
 bandwidth <- 1.5
-extent <- range(c(dist$temp_c, curves$temp_c))
+extent <- if (has_densities) range(dist$temp_c, curves$temp_c) else range(curves$temp_c)
 bounds <- extent + c(-1, 1) * (3 * bandwidth)
-densities <- bind_rows(dist, mutate(dist, series = "Pooled")) |>
-  group_by(population, series) |>
-  group_modify(function(data, key) {
-    by_temp <- summarise(group_by(data, temp_c), observations = sum(observations), .groups = "drop")
-    estimate <- density(by_temp$temp_c, weights = by_temp$observations / sum(by_temp$observations),
-                        bw = bandwidth, from = bounds[1], to = bounds[2], n = 512)
-    tibble(temp_c = estimate$x, density = estimate$y, n = sum(by_temp$observations))
-  }) |>
-  ungroup()
+densities <- tibble(population = character(), series = character(), temp_c = numeric(),
+                    density = numeric(), n = numeric())
+if (has_densities) {
+  densities <- bind_rows(dist, mutate(dist, series = "Pooled")) |>
+    group_by(population, series) |>
+    group_modify(function(data, key) {
+      by_temp <- summarise(group_by(data, temp_c), observations = sum(observations), .groups = "drop")
+      estimate <- density(by_temp$temp_c, weights = by_temp$observations / sum(by_temp$observations),
+                          bw = bandwidth, from = bounds[1], to = bounds[2], n = 512)
+      tibble(temp_c = estimate$x, density = estimate$y, n = sum(by_temp$observations))
+    }) |>
+    ungroup()
+}
 counts <- distinct(densities, population, series, n)
 density_n <- function(pop) {
   n <- filter(counts, series == "Pooled", population == pop)$n
@@ -84,24 +88,41 @@ density_panel <- function(pop, title, x = NULL) {
     labs(title = title, x = x, y = "Density") +
     base + theme(legend.position = "none")
 }
-days <- density_panel("county_days", paste0("B  ·  Fitted site-county-days (", density_n("county_days"), ")")) +
-  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
-admissions <- density_panel("ohca_admissions",
-                            paste0("C  ·  OHCA admissions (", density_n("ohca_admissions"), ")"),
-                            x = "Daily maximum hospital-county temperature (°C)")
-figure <- (curve / days / admissions) +
-  plot_layout(heights = c(1.65, 1, 1)) +
+caption <- "Shading shows pointwise 95% confidence intervals for the pooled curve."
+if (has_densities) {
+  days <- density_panel("county_days", paste0("B  ·  Fitted site-county-days (", density_n("county_days"), ")")) +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+  admissions <- density_panel("ohca_admissions",
+                              paste0("C  ·  OHCA admissions (", density_n("ohca_admissions"), ")"),
+                              x = "Daily maximum hospital-county temperature (°C)")
+  figure <- (curve / days / admissions) + plot_layout(heights = c(1.65, 1, 1))
+  caption <- c("Shading in A shows pointwise 95% confidence intervals for the pooled curve.",
+               "B weights each fitted site-county-day equally. C weights by the number of OHCA admissions on each day.",
+               "C uses admission-day maximum temperature. Densities use a 1.5 °C bandwidth.")
+  if (!all(site$site %in% dist$site)) {
+    density_sites <- densities |>
+      filter(series != "Pooled") |>
+      group_by(population) |>
+      summarise(sites = paste(sort(unique(series)), collapse = ", "), .groups = "drop")
+    caption <- c(caption, paste0("Density sites in B: ", density_sites$sites[density_sites$population == "county_days"],
+                                  ". In C: ", density_sites$sites[density_sites$population == "ohca_admissions"], "."))
+  }
+} else {
+  figure <- wrap_plots(curve + labs(title = "OHCA admission counts",
+                                     x = "Daily maximum hospital-county temperature (°C)") +
+    theme(axis.text.x = element_text(), axis.ticks.x = element_line()))
+}
+figure <- figure +
   plot_annotation(
     title = "Temperature and OHCA ICU admissions",
     subtitle = paste0("Cumulative DLNM association over lags 0–5 · Reference ", reference, " °C"),
-    caption = paste("Shading in A shows pointwise 95% confidence intervals for the pooled curve.",
-                    "B weights each fitted site-county-day equally. C weights by the number of OHCA admissions on each day.",
-                    "C uses admission-day maximum temperature. Densities use a 1.5 °C bandwidth.", sep = "\n"),
+    caption = paste(caption, collapse = "\n"),
     theme = theme(plot.title = element_text(size = 20, face = "bold", color = "#172B3A"),
                   plot.subtitle = element_text(size = 11, color = "#465762", margin = margin(b = 7)),
                   plot.caption = element_text(hjust = 0, size = 9, color = "#465762")))
 
 dir.create(dirname(args[2L]), recursive = TRUE, showWarnings = FALSE)
 write.csv(densities, paste0(args[2L], "_densities.csv"), row.names = FALSE)
-ggsave(paste0(args[2L], ".png"), figure, width = 9.0, height = 8.5, dpi = 220, bg = "white")
-ggsave(paste0(args[2L], ".pdf"), figure, width = 9.0, height = 8.5, bg = "white", device = cairo_pdf)
+height <- if (has_densities) 8.5 else 4.5
+ggsave(paste0(args[2L], ".png"), figure, width = 9.0, height = height, dpi = 220, bg = "white")
+ggsave(paste0(args[2L], ".pdf"), figure, width = 9.0, height = height, bg = "white", device = cairo_pdf)

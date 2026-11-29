@@ -23,8 +23,10 @@ evaluate 31–35°C where supported, whole-degree references from 15–25°C,
 lag-specific and cumulative estimates, shorter lag refits, and the stricter
 ED-pathway OHCA phenotype. Exploratory interaction models compare temperature
 associations by age, sex, and race using subgroup-specific ICU denominators
-for the offset models. Sites supply coverage calendars to distinguish
+for the offset models. Sites complete coverage calendars to distinguish
 confirmed zero-count days from days with unknown or incomplete reporting.
+Sites that keep daily counts local fit the same site-specific models and
+return aggregate results for the same pooling analysis.
 
 ## Aim 2. Hospital outcomes through ICU day 28
 

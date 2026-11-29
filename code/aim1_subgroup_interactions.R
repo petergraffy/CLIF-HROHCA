@@ -141,7 +141,7 @@ fit_aim1_subgroup <- function(panel, returned, spec, model, temp_basis, hot, col
   )
 }
 
-run_aim1_subgroups <- function(inputs, panels, temp_basis, hot, cold, pool) {
+fit_aim1_subgroups <- function(inputs, panels, temp_basis, hot, cold) {
   results <- list()
   status <- list()
   for (i in seq_along(inputs)) {
@@ -168,15 +168,14 @@ run_aim1_subgroups <- function(inputs, panels, temp_basis, hot, cold, pool) {
       }
     }
   }
-  estimates <- bind_rows(results)
-  pooled <- data.frame()
-  if (nrow(estimates)) {
-    pooled <- estimates |>
-      filter(supported, is.finite(se), se > 0) |>
-      group_by(comparison, model, target, reference, estimate_type, reference_c, hot_c, lag_min, lag_max) |>
-      group_modify(function(d, key) if (nrow(d) >= 2L) pool(d) else tibble()) |>
-      ungroup()
-  }
-  list(subgroup_site_estimates = estimates, subgroup_pooled_estimates = pooled,
-       subgroup_model_status = bind_rows(status))
+  list(subgroup_site_estimates = bind_rows(results), subgroup_model_status = bind_rows(status))
+}
+
+pool_aim1_subgroups <- function(estimates, pool) {
+  if (!nrow(estimates)) return(data.frame())
+  estimates |>
+    filter(supported, is.finite(se), se > 0) |>
+    group_by(comparison, model, target, reference, estimate_type, reference_c, hot_c, lag_min, lag_max) |>
+    group_modify(function(d, key) if (nrow(d) >= 2L) pool(d) else tibble()) |>
+    ungroup()
 }

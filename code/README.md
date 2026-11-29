@@ -14,7 +14,9 @@ label from `reference/clif_hospital_geography.csv`.
    Rscript code/01_build_ohca_cohort.R --hospital-id-preflight output/final/site_preflight/SITE.csv
    ```
 
-3. **Run both exports.**
+3. **Run both exports.** The commands below use the county-day option for
+   Aim 1. If daily counts must stay local, follow the [model-results-only
+   instructions](../docs/site_rerun_instructions.md#3-run-both-exports).
 
    ```sh
    Rscript code/01_build_ohca_cohort.R --aim1-export output/final/site_rerun/SITE/aim1/SITE_county_day.csv
@@ -23,6 +25,7 @@ label from `reference/clif_hospital_geography.csv`.
 
 4. **Complete the Aim 1 coverage calendar.** Fill only the `site_status`
    column in `SITE_county_day.csv.coverage.csv` using your reporting records.
+   Complete it before fitting Aim 1 locally.
    [Coverage definitions](../docs/site_rerun_instructions.md#complete-the-aim-1-coverage-calendar)
 5. **Return one ZIP.** Include both aim folders and `SITE_rerun_notes.txt`.
    Use the [exact return checklist](../docs/site_rerun_instructions.md#4-return-one-bundle).

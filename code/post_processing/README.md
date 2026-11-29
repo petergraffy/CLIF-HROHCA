@@ -14,6 +14,23 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/s
 Rscript code/post_processing/reconcile_aim_cohorts.R output/final/site_rerun output/final/aim2/pooled output/final/aim2/reconciled_cohorts.csv
 ```
 
+For a model-results-only site, replace its county-day CSV argument to
+`run_aim1.R` with its RDS for that temperature. Submit one input per site.
+The primary run defaults to 30°C. For 31–35°C, set `AIM1_HOT_C` to the
+temperature being pooled, pass the matching RDS inputs, and use a separate
+output directory such as `models_35c`. Use the same release for local fits
+and pooling. The runner checks that the analysis code, crosswalk, bundled
+exposure files, and target temperature match.
+
+```sh
+Rscript code/run_aim1.R output/final/aim1/models_30c output/final/site_rerun/UCMC/aim1/UCMC_county_day.csv output/final/site_rerun/NU/aim1/NU_aim1_30c.rds
+```
+
+`site_return_types.csv` records the input type for each site. Shared-date
+uncertainty requires at least two eligible county-day sites, and the
+temperature density panels use county-day sites only. With model results
+alone, the figure displays the pooled and site curves.
+
 Use the model and bootstrap status files, coverage reports, and site
 contributions to review estimability before assembling the manuscript.
 The [manuscript plan](../../docs/aim2_revision.md) gives the figure and
