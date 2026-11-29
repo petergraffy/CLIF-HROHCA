@@ -20,7 +20,7 @@ The R workflow uses `clif_adt.hospital_id` plus `reference/clif_hospital_geograp
 - Keep patient county if it is the hospital county or an adjacent county.
 - Override missing or nonlocal patient county to the admitting hospital county.
 
-If a site has multiple hospital IDs, each hospital should have a row in `reference/clif_hospital_geography.csv`. If a hospitalization has an unknown hospital ID, the workflow uses the first row for the configured site as the default hospital county.
+Include one row per hospital in `reference/clif_hospital_geography.csv`. For the federated Aim 1 and Aim 2 analyses, the first ICU hospital ID is matched by text or hospital number. Both exports automatically run the [hospital ID preflight](../code/README.md#hospital-id-preflight-for-both-aims). Confirm missing, ambiguous, or unmapped IDs against the local facility roster. The export can assign a provisional county to these records when all configured hospitals at the site share one county. At multi-county sites, the county remains missing until the ID is resolved. The earlier exploratory workflow uses its own catchment rule and default hospital.
 
 The local CLIF table path can also be supplied with the `CLIF_TABLES_PATH` environment variable. `CLIF_FILE_TYPE` can override `file_type`.
 

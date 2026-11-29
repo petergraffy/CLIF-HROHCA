@@ -1,9 +1,8 @@
 # Run through 01_build_ohca_cohort.R --aim1-export.
-export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca, adt,
+export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca, adt, linkage,
                                hospitalization, diagnosis_source, repo_root, config, start, end) {
   geography <- get_site_geography(repo_root, config)$geography
   unique_counties <- unique(geography$hospital_county_fips)
-  linkage <- first_icu_hospital_county(all_icu, adt, repo_root, config)
   all <- all_icu |>
     select(hospitalization_id, admission_date, age_at_admission, sex_category, race_category,
            ethnicity_category, discharge_category) |>
@@ -15,6 +14,8 @@ export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca,
     mutate(site_name = config$site_name,
            ohca = hospitalization_id %in% ohca$hospitalization_id,
            ohca_ed = hospitalization_id %in% .env$ohca$hospitalization_id[ed_path])
+  hospital_linkage <- summarize_hospital_linkage(all_icu, linkage, geography, config$site_name,
+                                                ohca$hospitalization_id)
   audit <- all |>
     group_by(site_name) |>
     summarise(n_icu_admissions = n(), ohca_admissions = sum(ohca),
@@ -133,4 +134,5 @@ export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca,
   readr::write_csv(coverage, paste0(path, ".coverage.csv"))
   readr::write_csv(transfer, paste0(path, ".transfers.csv"))
   readr::write_csv(subgroup, paste0(path, ".subgroups.csv"))
+  readr::write_csv(hospital_linkage, paste0(path, ".hospital_linkage.csv"))
 }

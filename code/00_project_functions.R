@@ -384,6 +384,7 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
     group_by(hospitalization_id) |>
     summarise(
       ambiguous = n_distinct(hospital_id, na.rm = TRUE) > 1L,
+      observed_hospital_ids = na_if(paste(sort(unique(hospital_id[!is.na(hospital_id)])), collapse = "|"), ""),
       hospital_id = if (!ambiguous) first(hospital_id[!is.na(hospital_id)]) else NA_character_,
       .groups = "drop"
     )
@@ -396,7 +397,52 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
   unique_counties <- unique(geography$hospital_county_fips)
   fallback <- is.na(county) & length(unique_counties) == 1L
   county[fallback] <- unique_counties[[1L]]
-  mutate(all, county_fips = county, fallback)
+  mutate(all, county_fips = county, fallback,
+         matched_hospital_id = geography$hospital_id[key],
+         hospital_linkage_status = case_when(
+           ambiguous %in% TRUE ~ "ambiguous_id",
+           is.na(hospital_id) ~ "missing_id",
+           is.na(matched_hospital_id) ~ "unmapped_id",
+           TRUE ~ "matched"
+         ))
+}
+
+summarize_hospital_linkage <- function(all_icu, linkage, geography, site, ohca_ids = NULL) {
+  report <- select(all_icu, hospitalization_id, admission_date) |>
+    left_join(linkage, by = "hospitalization_id", relationship = "one-to-one") |>
+    mutate(ohca = if (is.null(ohca_ids)) NA else hospitalization_id %in% ohca_ids) |>
+    group_by(observed_hospital_ids, matched_hospital_id, county_fips,
+             hospital_linkage_status, single_county_fallback = fallback) |>
+    summarise(n_icu_admissions = n(), n_ohca_admissions = sum(ohca),
+              first_admission_date = min(admission_date), last_admission_date = max(admission_date),
+              .groups = "drop")
+  configured_not_seen <- geography |>
+    anti_join(report, by = c("hospital_id" = "matched_hospital_id")) |>
+    transmute(matched_hospital_id = hospital_id, county_fips = hospital_county_fips,
+              hospital_linkage_status = "configured_not_seen", single_county_fallback = FALSE,
+              n_icu_admissions = 0L, n_ohca_admissions = if (is.null(ohca_ids)) NA_integer_ else 0L)
+  bind_rows(report, configured_not_seen) |>
+    mutate(site_name = site, requires_site_confirmation = hospital_linkage_status %in%
+             c("missing_id", "ambiguous_id", "unmapped_id"), .before = 1) |>
+    arrange(hospital_linkage_status, matched_hospital_id, observed_hospital_ids)
+}
+
+report_hospital_preflight <- function(report, path, site) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  readr::write_csv(report, path)
+  flagged <- filter(report, requires_site_confirmation)
+  if (nrow(flagged)) {
+    missing_county <- sum(flagged$n_icu_admissions[is.na(flagged$county_fips)])
+    message("Hospital ID preflight [", site, "]: ", sum(flagged$n_icu_admissions),
+            " ICU admissions need site confirmation (", missing_county,
+            " without an assigned county). See ", path)
+    if (site == "RUMC" && any(flagged$hospital_linkage_status == "unmapped_id")) {
+      message("Rush: confirm the de-identified first-ICU hospital ID against the local facility roster and confirm its county.")
+    }
+  } else {
+    message("Hospital ID preflight [", site, "]: all ", sum(report$n_icu_admissions),
+            " observed ICU admissions matched. See ", path)
+  }
 }
 
 apply_site_county_assignment <- function(df, repo_root, config, hospital_id_col = "hospital_id", county_col = "county_fips") {

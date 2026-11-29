@@ -91,42 +91,20 @@ export_args <- commandArgs(trailingOnly = TRUE)
 aim1_export <- length(export_args) == 2L && export_args[[1L]] == "--aim1-export"
 aim2_export <- length(export_args) == 2L && export_args[[1L]] == "--aim2-export"
 aim2_aj_export <- length(export_args) == 2L && export_args[[1L]] == "--aim2-aj-export"
+hospital_preflight <- length(export_args) == 2L && export_args[[1L]] == "--hospital-id-preflight"
+federated <- aim1_export || aim2_export || aim2_aj_export || hospital_preflight
 config <- load_project_config(repo_root)
-if (aim1_export || aim2_export || aim2_aj_export) config$site_name <- Sys.getenv("CLIF_SITE_NAME", unset = config$site_name)
+if (federated) config$site_name <- Sys.getenv("CLIF_SITE_NAME", unset = config$site_name)
 validate_site_name(config, repo_root)
 tables_path <- resolve_tables_path(config)
 file_type <- resolve_file_type(config)
 site_name <- config$site_name %||% Sys.getenv("CLIF_SITE_NAME", unset = "unknown_site")
 
 output_dir <- file.path(repo_root, "output", "intermediate", "cohorts", "ohca")
-if (!aim1_export && !aim2_export && !aim2_aj_export) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+if (!federated) dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
 
-patient <- read_clif_table(tables_path, file_type, "patient")
 hospitalization <- read_clif_table(tables_path, file_type, "hospitalization")
 adt <- read_clif_table(tables_path, file_type, "adt")
-
-diagnosis_source <- NULL
-for (candidate in c("hospital_diagnosis", "admission_diagnosis")) {
-  if (file.exists(file.path(tables_path, sprintf("clif_%s.%s", candidate, file_type)))) {
-    diagnosis_source <- candidate
-    break
-  }
-}
-if (is.null(diagnosis_source)) stop("Could not find clif_hospital_diagnosis or clif_admission_diagnosis.")
-diagnosis <- read_clif_table(tables_path, file_type, diagnosis_source)
-
-patient_min <- patient |>
-  mutate(patient_id = as.character(.data$patient_id))
-for (col_name in c("sex_category", "race_category", "ethnicity_category")) {
-  if (!col_name %in% names(patient_min)) patient_min[[col_name]] <- NA_character_
-}
-patient_min <- patient_min |>
-  transmute(
-    patient_id = .data$patient_id,
-    sex_category = as.character(.data$sex_category),
-    race_category = as.character(.data$race_category),
-    ethnicity_category = as.character(.data$ethnicity_category)
-  )
 
 hosp_source <- hospitalization |>
   transmute(
@@ -172,10 +150,45 @@ icu_bounds <- adt_min |>
   ) |>
   mutate(icu_los_hours = as.numeric(difftime(.data$last_icu_out, .data$first_icu_in, units = "hours")))
 
-hospital_lookup <- build_hospital_id_lookup(adt_min)
-
 all_icu <- hosp |>
-  inner_join(icu_bounds, by = "hospitalization_id") |>
+  inner_join(icu_bounds, by = "hospitalization_id")
+
+if (federated) {
+  linkage <- first_icu_hospital_county(all_icu, adt_min, repo_root, config)
+  geography <- get_site_geography(repo_root, config)$geography
+  preflight_path <- if (hospital_preflight) export_args[[2L]] else if (aim1_export)
+    paste0(export_args[[2L]], ".hospital_linkage.csv") else file.path(export_args[[2L]], "hospital_linkage.csv")
+  report_hospital_preflight(summarize_hospital_linkage(all_icu, linkage, geography, site_name),
+                            preflight_path, site_name)
+  if (hospital_preflight) quit(save = "no")
+}
+
+diagnosis_source <- NULL
+for (candidate in c("hospital_diagnosis", "admission_diagnosis")) {
+  if (file.exists(file.path(tables_path, sprintf("clif_%s.%s", candidate, file_type)))) {
+    diagnosis_source <- candidate
+    break
+  }
+}
+if (is.null(diagnosis_source)) stop("Could not find clif_hospital_diagnosis or clif_admission_diagnosis.")
+diagnosis <- read_clif_table(tables_path, file_type, diagnosis_source)
+
+patient <- read_clif_table(tables_path, file_type, "patient")
+patient_min <- patient |>
+  mutate(patient_id = as.character(.data$patient_id))
+for (col_name in c("sex_category", "race_category", "ethnicity_category")) {
+  if (!col_name %in% names(patient_min)) patient_min[[col_name]] <- NA_character_
+}
+patient_min <- patient_min |>
+  transmute(
+    patient_id = .data$patient_id,
+    sex_category = as.character(.data$sex_category),
+    race_category = as.character(.data$race_category),
+    ethnicity_category = as.character(.data$ethnicity_category)
+  )
+
+hospital_lookup <- build_hospital_id_lookup(adt_min)
+all_icu <- all_icu |>
   left_join(hospital_lookup, by = "hospitalization_id") |>
   left_join(patient_min, by = "patient_id") |>
   mutate(hours_admission_to_icu = as.numeric(difftime(.data$first_icu_in, .data$admission_dttm, units = "hours"))) |>
@@ -275,15 +288,16 @@ ohca <- ohca_unrestricted |>
 if (aim1_export) {
   source(file.path(repo_root, "code", "aim1_hospital_county_export.R"))
   export_aim1_counts(export_args[[2L]], hosp_source, hosp, all_icu, ohca_unrestricted, ohca,
-                     adt_min, hospitalization, diagnosis_source, repo_root, config,
+                     adt_min, linkage, hospitalization, diagnosis_source, repo_root, config,
                      as.Date(START_DATE), as.Date(END_DATE) - 1L)
   quit(save = "no")
 }
 if (aim2_export || aim2_aj_export) {
-  county <- first_icu_hospital_county(ohca, adt_min, repo_root, config)
+  readr::write_csv(summarize_hospital_linkage(all_icu, linkage, geography, site_name, ohca$hospitalization_id),
+                   preflight_path)
   ohca <- ohca |>
     select(-any_of("county_fips")) |>
-    left_join(select(county, hospitalization_id, county_fips, fallback, ambiguous), by = "hospitalization_id")
+    left_join(select(linkage, hospitalization_id, county_fips, fallback, ambiguous), by = "hospitalization_id")
 
   source(file.path(repo_root, "code", "aim2_hospital_outcomes.R"))
   if (aim2_aj_export) {

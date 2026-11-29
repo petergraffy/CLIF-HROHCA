@@ -173,11 +173,35 @@ Rscript code/post_processing/reconcile_aim_cohorts.R output/final/aim1 output/fi
 
 ## Site Scripts
 
+### Hospital ID preflight for both aims
+
+Run this check against each site's local hospitalization and ADT tables before
+exporting either aim. It checks the first ICU hospital ID for every adult ICU
+admission in the study window against `reference/clif_hospital_geography.csv`.
+
+```bash
+Rscript code/01_build_ohca_cohort.R --hospital-id-preflight output/final/hospital_preflight/SITE.csv
+```
+
+Review rows marked `requires_site_confirmation` against the site's facility
+roster and verify their county FIPS. For Rush (`RUMC`), specifically confirm
+which facility the observed de-identified first ICU hospital ID represents and
+whether its county is Cook County, Illinois (FIPS `17031`). Rows marked
+`configured_not_seen` list crosswalk hospitals without a matched first ICU
+admission in the extract.
+
+Aim 1, Aim 2, and the standalone Aalen–Johansen export run the same preflight
+automatically. Their reports include OHCA counts after cohort construction.
+Aim 1 writes the `.hospital_linkage.csv` sidecar listed below. Aim 2 and the
+Aalen–Johansen export write `hospital_linkage.csv` inside their output
+directories. Return the linkage report with the site exports. The standalone
+report records OHCA counts as `NA`.
+
 ### Aim 1 hospital-county pilot
 
 Run the cohort exporter at each site using its CLIF tables and local configuration.
 The optional `CLIF_SITE_NAME` and `CLIF_TABLES_PATH` environment variables allow
-an explicit site and tables path for the export. Return the six aggregate CSVs
+an explicit site and tables path for the export. Return the seven aggregate CSVs
 together. Keep the generated file names so the model runner can find the
 coverage calendar next to the county-day file.
 
@@ -186,6 +210,13 @@ Rscript code/01_build_ohca_cohort.R --aim1-export output/final/aim1/SITE_county_
 Rscript code/run_aim1.R output/final/aim1/models output/final/aim1/*_county_day.csv
 Rscript code/post_processing/plot_aim1_figure1.R output/final/aim1/models output/final/aim1/figure2_ohca_dlnm
 Rscript code/post_processing/plot_aim1_comparison.R output/final/aim1/models output/final/aim1/figure_s_icu supplement
+```
+
+The coordinator can audit the bundled weather and PM₂.₅ calendars and combine
+site linkage returns with the configured hospital list.
+
+```bash
+Rscript code/post_processing/audit_hospital_exposures.R output/final/hospital_linkage_audit output/final/aim1/*_county_day.csv.hospital_linkage.csv
 ```
 
 Figure 2 shows the primary OHCA count DLNM and two temperature densities.
@@ -204,6 +235,7 @@ figure shows the all-ICU count and OHCA with the all-ICU offset.
 | `SITE_county_day.csv.coverage.csv` | A complete study calendar for each county in the crosswalk, with observed ICU counts and a `site_status` column for sites to complete from reporting records. |
 | `SITE_county_day.csv.transfers.csv` | Counts by county-day and admission source (`outside_hospital` for CLIF `osh`, `other_known`, or `unknown`). Includes acute-care transfer out, missing discharge information, and multiple or missing hospital IDs in ADT. Multiple ADT hospital IDs are a proxy for a within-system move. |
 | `SITE_county_day.csv.subgroups.csv` | Total adult ICU, probable OHCA and ED-pathway OHCA counts by county-day for each age, sex, race and ethnicity variable. Each variable partitions the cohort separately. Unknown categories are retained. |
+| `SITE_county_day.csv.hospital_linkage.csv` | First-ICU hospital IDs seen in ADT, matched crosswalk IDs and counties, and aggregate ICU/OHCA counts. Flags missing, ambiguous and unmatched IDs, single-county fallback, and configured hospitals with no first-ICU encounters. |
 
 The export assigns the county of the first ICU hospital using `adt.hospital_id`
 and groups admissions by local source hospital admission date. Hospitals in
