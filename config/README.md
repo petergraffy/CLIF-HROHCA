@@ -14,7 +14,7 @@ CLIF 2.1 table directory, and `file_type` to `parquet` or `csv`.
 
 The site exports use the county of the first ICU hospital. Verify the
 assignment using the
-[hospital ID preflight](../docs/site_rerun_instructions.md#2-verify-facility-to-county-linkage).
+[hospital ID preflight](../code/README.md#3-verify-hospital-ids-and-counties).
 
 The environment variables `CLIF_SITE_NAME`, `CLIF_TABLES_PATH`, and
 `CLIF_FILE_TYPE` override the corresponding config values. Git ignores

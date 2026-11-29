@@ -10,10 +10,8 @@ among adults admitted to intensive care, 2018–2024.
   temperature and 28-day hospital outcomes and ventilator-free days among
   OHCA ICU admissions. Sites fit models locally and return aggregate results.
 
-**Sites start with the [step-by-step workflow](code/README.md).** The
-[site rerun guide](docs/site_rerun_instructions.md) has setup details and the
-complete file checklist. Use the same local CLIF 2.1 extract for both aims.
-Daymet weather and daily LGHAP PM₂.₅ are bundled.
+**Sites use the [step-by-step workflow](code/README.md)** for setup, both
+exports, the exact file checklist, and Box upload.
 
 See the [analysis plan](analysis_plan.md) and
 [coordinating-center workflow](code/post_processing/README.md) for analysis
