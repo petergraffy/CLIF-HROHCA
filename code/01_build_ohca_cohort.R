@@ -129,15 +129,6 @@ hosp_source <- hospitalization |>
          across(any_of(c("admission_dttm", "discharge_dttm")), as_utc_datetime),
          age_at_admission = suppressWarnings(as.numeric(age_at_admission)))
 
-hosp <- hosp_source |>
-  mutate(admission_date = as_clif_date(.data$admission_dttm)) |>
-  filter(
-    !is.na(.data$admission_dttm),
-    .data$admission_dttm >= START_DATE,
-    .data$admission_dttm < END_DATE,
-    .data$age_at_admission >= ADULT_AGE_YEARS
-  )
-
 icu_bounds <- adt_min |>
   filter(stringr::str_detect(stringr::str_to_lower(.data$location_category), "icu"), !is.na(.data$in_dttm)) |>
   group_by(.data$hospitalization_id) |>
@@ -145,6 +136,21 @@ icu_bounds <- adt_min |>
     first_icu_in = min(.data$in_dttm, na.rm = TRUE),
     n_icu_segments = n(),
     .groups = "drop"
+  )
+
+# Apply the timing correction before study-window and exposure-date alignment.
+first_icu <- icu_bounds$first_icu_in[match(hosp_source$hospitalization_id, icu_bounds$hospitalization_id)]
+corrected <- !is.na(first_icu) & !is.na(hosp_source$admission_dttm) & first_icu < hosp_source$admission_dttm
+hosp_source$admission_time_corrected <- corrected
+hosp_source$admission_dttm[corrected] <- first_icu[corrected]
+
+hosp <- hosp_source |>
+  mutate(admission_date = as_clif_date(.data$admission_dttm)) |>
+  filter(
+    !is.na(.data$admission_dttm),
+    .data$admission_dttm >= START_DATE,
+    .data$admission_dttm < END_DATE,
+    .data$age_at_admission >= ADULT_AGE_YEARS
   )
 
 all_icu <- hosp |>

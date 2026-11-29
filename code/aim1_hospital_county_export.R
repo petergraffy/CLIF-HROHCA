@@ -52,6 +52,8 @@ export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca,
     flow_step("hospitalizations_in_study_period_age_under_18", filter(window, age_at_admission < 18)),
     flow_step("adult_hospitalizations_in_study_period", hosp),
     flow_step("adult_icu_hospitalizations", all_icu),
+    flow_step("adult_icu_admission_time_corrected_to_icu_entry",
+              filter(all_icu, admission_time_corrected)),
     flow_step("adult_icu_hospitalizations_with_county", filter(all_icu, hospitalization_id %in% assigned_ids)),
     flow_step("present_on_admission_cardiac_arrest", probable),
     flow_step("eligible_care_pathway", filter(probable, allowed_ohca_care_pathway)),
@@ -61,7 +63,8 @@ export_aim1_counts <- function(path, hosp_source, hosp, all_icu, probable, ohca,
     flow_step("poa_arrest_disallowed_pathway", filter(probable, !allowed_ohca_care_pathway)),
     flow_step("allowed_pathway_icu_entry_ge_24h_or_missing",
               filter(probable, allowed_ohca_care_pathway, !icu_entry_within_24h)),
-    flow_step("eligible_ohca_icu_entry_before_hospital_admission", filter(ohca, hours_admission_to_icu < 0))
+    flow_step("eligible_ohca_admission_time_corrected_to_icu_entry",
+              filter(ohca, admission_time_corrected))
   ) |>
     mutate(site_name = config$site_name, diagnosis_source = diagnosis_source, .before = 1)
 

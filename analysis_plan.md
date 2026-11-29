@@ -4,7 +4,10 @@ The shared cohort uses CLIF 2.1 adult ICU hospitalizations with hospital
 admission dates in 2018–2024. Probable OHCA requires present-on-admission
 cardiac arrest, a qualifying care pathway, and ICU entry within 24 hours
 of hospital admission. Both aims assign exposure using the county of the
-first ICU hospital.
+first ICU hospital. When recorded ICU entry precedes hospital admission,
+use first ICU entry as the hospital admission timestamp and set the elapsed
+time to zero before assigning the admission date. Report the number of
+corrected hospitalizations in the cohort flow.
 
 ## Aim 1. Daily OHCA ICU admissions
 
