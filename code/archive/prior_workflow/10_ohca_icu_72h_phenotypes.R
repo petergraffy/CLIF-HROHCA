@@ -846,6 +846,24 @@ mode_value <- function(x) {
   names(sort(table(x), decreasing = TRUE))[[1]]
 }
 
+dedupe_hospitalizations <- function(df, label) {
+  if (!"hospitalization_id" %in% names(df)) return(df)
+  duplicate_rows <- nrow(df) - dplyr::n_distinct(df$hospitalization_id)
+  if (duplicate_rows > 0L) {
+    warning(
+      sprintf(
+        "%s contains %s extra rows across duplicated hospitalization_id values; keeping the earliest row per hospitalization.",
+        label,
+        format(duplicate_rows, big.mark = ",")
+      ),
+      call. = FALSE
+    )
+  }
+  df |>
+    dplyr::arrange(.data$hospitalization_id, .data$admission_date, .data$first_icu_in) |>
+    dplyr::distinct(.data$hospitalization_id, .keep_all = TRUE)
+}
+
 add_lag_window_means <- function(df, value_col, output_prefix) {
   value <- rlang::ensym(value_col)
   daily <- df |>
@@ -1375,7 +1393,8 @@ ohca <- readr::read_csv(OHCA_PATH, show_col_types = FALSE) |>
       TRUE ~ "Other/Unknown"
     ),
     hospital_death = ifelse(.data$hospital_death == 1L | is_expired_discharge(.data$discharge_category), 1L, 0L)
-  )
+  ) |>
+  dedupe_hospitalizations("OHCA pathway cohort")
 
 tmax_raw <- arrow::read_parquet(TMAX_PATH)
 tmax_county_col <- if ("county_fips" %in% names(tmax_raw)) "county_fips" else if ("geoid" %in% names(tmax_raw)) "geoid" else NA_character_
@@ -1415,7 +1434,8 @@ cohort <- ohca |>
     death_within_72h = !is.na(.data$discharge_dttm) &
       .data$hospital_death == 1L &
       as.numeric(difftime(.data$discharge_dttm, .data$first_icu_in, units = "hours")) <= WINDOW_HOURS
-  )
+  ) |>
+  dedupe_hospitalizations("OHCA exposure-complete cohort")
 
 cohort_ids <- unique(cohort$hospitalization_id)
 
@@ -1963,12 +1983,12 @@ consort_counts <- tibble::tibble(
     summary_value("n_all_icu_admissions"),
     summary_value("n_ohca_admissions_before_pathway_timing_restriction"),
     summary_value("n_ohca_admissions"),
-    nrow(phenotype_cohort),
-    nrow(phenotype_analysis_cohort),
-    sum(phenotype_analysis_cohort$phenotype == "alive_no_imv", na.rm = TRUE),
-    sum(phenotype_analysis_cohort$phenotype == "regained_consciousness_extubated", na.rm = TRUE),
-    sum(phenotype_analysis_cohort$phenotype == "limited_brain_function", na.rm = TRUE),
-    sum(phenotype_analysis_cohort$phenotype == "anoxic_brain_injury", na.rm = TRUE)
+    dplyr::n_distinct(phenotype_cohort$hospitalization_id),
+    dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id),
+    dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id[phenotype_analysis_cohort$phenotype == "alive_no_imv"]),
+    dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id[phenotype_analysis_cohort$phenotype == "regained_consciousness_extubated"]),
+    dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id[phenotype_analysis_cohort$phenotype == "limited_brain_function"]),
+    dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id[phenotype_analysis_cohort$phenotype == "anoxic_brain_injury"])
   ),
   notes = c(
     "Source: clif_hospitalization/ADT ICU cohort summary",
@@ -1990,7 +2010,7 @@ consort_counts <- tibble::tibble(
   )
 
 table1 <- bind_rows(
-  tibble::tibble(section = "Cohort", characteristic = "Four primary phenotype cohort", level = "", value = format(nrow(phenotype_analysis_cohort), big.mark = ",")),
+  tibble::tibble(section = "Cohort", characteristic = "Four primary phenotype cohort", level = "", value = format(dplyr::n_distinct(phenotype_analysis_cohort$hospitalization_id), big.mark = ",")),
   add_table1_continuous(phenotype_analysis_cohort, "Demographics", "Age, years, median [IQR]", "age_at_admission"),
   add_table1_categorical(phenotype_analysis_cohort, "Demographics", "Sex", "sex_category"),
   add_table1_categorical(phenotype_analysis_cohort, "Demographics", "Race", "race_category"),

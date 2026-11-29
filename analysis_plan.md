@@ -1,57 +1,42 @@
-# CLIF-HROHCA Analysis Plan
+# CLIF-HROHCA analysis plan
 
-## Primary Question
+The shared cohort uses CLIF 2.1 adult ICU hospitalizations with hospital
+admission dates in 2018–2024. Probable OHCA requires present-on-admission
+cardiac arrest, a qualifying care pathway, and ICU entry within 24 hours
+of hospital admission. Both aims assign exposure using the county of the
+first ICU hospital.
 
-Is higher same-day ambient heat associated with increased daily ICU admissions for out-of-hospital cardiac arrest (OHCA)?
+## Aim 1. Daily OHCA ICU admissions
 
-## Cohort
+The primary model estimates the cumulative OHCA ICU admission count ratio
+at 30°C versus 20°C over lag days 0–5. Site-specific quasi-Poisson distributed
+lag nonlinear models use a common temperature spline with interior knots
+at 0°C, 15°C, and 25°C and boundaries at −40°C and 45°C. Models adjust for
+maximum relative humidity, secular and seasonal time trends, calendar year,
+day of week, and county where a site covers multiple counties. Site-level
+contrasts are pooled by random-effects meta-analysis.
 
-- Adult ICU admissions from CLIF 2.1
-- Exploratory OHCA phenotype based on present-on-admission cardiac arrest diagnosis codes
-- County assignment:
-  - keep home county if it matches the admitting hospital county or an adjacent county
-  - otherwise assign the admitting hospital county
+Related analyses fit all-ICU counts and OHCA counts with the log of total
+ICU admissions as an offset. The daily LGHAP PM₂.₅ sensitivity compares
+adjusted and baseline models on the same county-days. Other analyses
+evaluate 31–35°C where supported, whole-degree references from 15–25°C,
+lag-specific and cumulative estimates, shorter lag refits, and the stricter
+ED-pathway OHCA phenotype. Exploratory interaction models compare temperature
+associations by age, sex, and race using subgroup-specific ICU denominators
+for the offset models. Sites supply coverage calendars to distinguish
+confirmed zero-count days from days with unknown or incomplete reporting.
 
-## Primary Exposure
+## Aim 2. Hospital outcomes through ICU day 28
 
-- Same-day county-linked `tmax`
-- Warm season only: May through September
+Outcomes are measured from ICU entry. Cause-specific Cox models estimate
+associations with hospital death, hospice, discharge home, and other live
+discharge. Analyses also estimate ventilator-free days and report unadjusted
+Aalen–Johansen curves and adjusted day-28 risk differences. The primary
+temperature contrast is 30°C versus 20°C on the day before hospital
+admission. Adjustment includes age, sex, race, ethnicity, Charlson
+comorbidity, calendar year, season, and humidity. Sensitivities include
+the stricter ED pathway, exclusion of March 1, 2020 through December 31,
+2021, and a 24-hour SOFA landmark.
 
-## Primary Model
-
-- Warm-season DLNM
-- Reference temperature: warm-season median `tmax`
-- Primary adjustment set:
-  - calendar time spline
-  - day of week
-  - year
-  - same-day relative humidity max (`rmax`)
-
-## Sensitivity Analyses
-
-- DLNM additionally adjusted for county-year `no2` and `pm25`
-- DLNM centered at minimum-risk temperature (MRT)
-- Secondary time-stratified case-crossover analysis
-- Stratified DLNMs by:
-  - sex
-  - age group `<65` vs `>=65`
-  - race group `Black` vs `non-Black`
-
-## Descriptive Outputs
-
-- Cohort flow and summary
-- Table 1 cohort characteristics
-- ICU and hospital outcomes
-- Hospital and site geography maps
-- County exposure maps for `tmax`, `rmax`, `no2`, and `pm25`
-
-## Heat-Related OHCA Comparison
-
-- Exploratory comparison of OHCA admissions occurring on high-heat days versus other OHCA admissions
-- High-heat day definition:
-  - same-day county-linked `tmax` at or above the warm-season 95th percentile in the OHCA cohort
-
-## Notes
-
-- MRT will be reported as a sensitivity analysis, not the primary reference point.
-- Pollution variables are included in time-series models but not the current time-stratified case-crossover models because county-year values are constant within matched strata.
+See the [Aim 2 methods and manuscript plan](docs/aim2_revision.md) and
+the [site return checklist](docs/site_rerun_instructions.md#4-return-one-bundle).

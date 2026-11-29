@@ -1,12 +1,8 @@
-# Archived Scripts
+# Archived code
 
-These scripts are retained for provenance from earlier analytic versions but are not part of the current site-facing workflow.
+`prior_workflow/` holds the superseded cohort, site-analysis, pooling, figure,
+and manuscript-preparation files. The scripts are preserved as source
+snapshots. Their paths refer to their original checkout layout, available
+for tracked files at revision `5206066d2e64e5dc2e2816c8b91737203edf5b22`.
 
-The current analytic flow is:
-
-1. DLNM models for OHCA ICU admissions.
-2. Structured 72-hour ICU phenotypes.
-3. Multinomial phenotype assignment and 72-hour competing-risk models.
-4. Aggregate federated export.
-
-Sites should run `code/run_site_analysis.R`; archived scripts should not be needed for routine site execution.
+The [site workflow](../README.md) describes the current analysis.

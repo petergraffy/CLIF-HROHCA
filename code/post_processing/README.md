@@ -1,24 +1,32 @@
-# Post-Processing Scripts
+# Coordinating-center workflow
 
-These scripts are coordinating-center or manuscript-preparation helpers. They are not required for a site to run the federated CLIF workflow.
+Collect one [return bundle](../../docs/site_rerun_instructions.md#4-return-one-bundle)
+per site. Review facility linkage, county-day coverage, and the site notes.
 
-Use this folder after site-level aggregate exports have been created under `output/final/federated_exports/`.
+Run from the repository root with `arrow`, `dplyr`, `dlnm`, `metafor`,
+`readr`, and `tidyr` available to R. Add the remaining site paths to the
+first three commands.
 
-Primary pooled-output helpers:
+```sh
+Rscript code/post_processing/audit_hospital_exposures.R output/final/hospital_linkage_audit output/final/site_rerun/UCMC/aim1/UCMC_county_day.csv.hospital_linkage.csv output/final/site_rerun/NU/aim1/NU_county_day.csv.hospital_linkage.csv
+Rscript code/run_aim1.R output/final/aim1/models output/final/site_rerun/UCMC/aim1/UCMC_county_day.csv output/final/site_rerun/NU/aim1/NU_county_day.csv
+Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/site_rerun/UCMC/aim2 output/final/site_rerun/NU/aim2
+Rscript code/post_processing/reconcile_aim_cohorts.R output/final/site_rerun output/final/aim2/pooled output/final/aim2/reconciled_cohorts.csv
+```
 
-- `90_pool_federated_results.R`: pools site-level DLNM estimates and curves.
-- `115_pool_72h_phenotype_models.R`: pools 72-hour phenotype multinomial and Fine-Gray model exports.
-- `116_figure_pooled_dlnm_curves.R`: creates pooled DLNM curve figures.
-- `117_figure_pooled_72h_temperature_curves.R`: creates pooled 72-hour phenotype temperature-response figures.
-- `118_figure_pooled_fine_gray_cifs.R`: creates pooled Fine-Gray cumulative-incidence figures.
-- `119_export_pooled_ratio_tables.R`: exports pooled ratio tables for DLNM and 72-hour analyses.
-- `120_figure_pooled_ratio_tables.R`: creates pooled ratio-table figures.
+Use the model and bootstrap status files, coverage reports, and site
+contributions to review estimability before assembling the manuscript.
+The [manuscript plan](../../docs/aim2_revision.md) gives the figure and
+table order.
 
-Manuscript figures:
-
-- `130_manuscript_figure1_case_crossover_dlnm.R`
-- `131_manuscript_figure2_case_crossover_stratified_forest.R`
-- `132_manuscript_lag_justification_and_window_forest.R`
-- `133_manuscript_rate_dlnm_sensitivity_figures.R`
-- `134_manuscript_figure3_multinomial_phenotype_model.R`
-- `135_manuscript_figure4_fine_gray_cifs.R`
+| Script | Output |
+|---|---|
+| `plot_study_sites_exposures.R` | Four-panel CONUS study-site and exposure map |
+| `plot_clif_site_map.R` | Standalone CLIF site map |
+| `plot_aim1_figure1.R` | Primary OHCA DLNM and exposure densities |
+| `plot_aim1_comparison.R` | OHCA, all-ICU, and ICU-offset curve comparison |
+| `plot_aim1_exposure_response.R` | Site and pooled DLNM curves and hot-temperature support |
+| `plot_aim1_lag_profiles.R` | Lag-specific and cumulative associations |
+| `plot_aim1_reference_sensitivity.R` | Reference-temperature sensitivity |
+| `plot_aim2_aj.R` | Unadjusted Aalen–Johansen curves with observed numbers at risk |
+| `plot_aim2_cif.R` | Adjusted cumulative incidence curves and observed numbers at risk |

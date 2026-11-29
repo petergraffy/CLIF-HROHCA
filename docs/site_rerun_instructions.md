@@ -20,10 +20,10 @@ generated files and one site notes file**.
 2. Copy `config/config_template.json` to `config/config.json`. Set
    `site_name` to the exact label in `reference/clif_hospital_geography.csv`,
    `tables_path` to your local CLIF directory, and `file_type` to `parquet`
-   or `csv`. Use forward slashes in the path on Windows. If you ran the pilot
-   with environment overrides, check that `CLIF_SITE_NAME`,
-   `CLIF_TABLES_PATH`, and `CLIF_FILE_TYPE` agree with this run. Daymet
-   weather and daily LGHAP PM₂.₅ are bundled in the checkout.
+   or `csv`. Use forward slashes in the path on Windows. If set, the
+   `CLIF_SITE_NAME`, `CLIF_TABLES_PATH`, and `CLIF_FILE_TYPE` environment
+   variables override those settings. Daymet weather and daily LGHAP PM₂.₅
+   are bundled in the checkout.
 3. Use the available source extract for hospital admissions from January 1,
    2018 through December 31, 2024. Retain available earlier hospitalization
    and diagnosis history for the Charlson lookback and later records needed
@@ -53,8 +53,7 @@ generated files and one site notes file**.
 ## 2. Verify facility-to-county linkage
 
 Replace `SITE` in the commands with your exact crosswalk label, such as
-`UCMC`. Use a fresh output folder for each rerun to keep earlier pilot
-files out of the return.
+`UCMC`. Use a fresh output folder for each rerun.
 
 ```sh
 Rscript code/01_build_ohca_cohort.R --hospital-id-preflight output/final/site_preflight/SITE.csv
@@ -79,9 +78,9 @@ check and generate return copies with OHCA counts.
 
 Run these two commands from the repository root. Check that each command
 finishes successfully and that its files match the checklist below. The
-full Aim 2 run includes the Aalen–Johansen outputs and uses 300 patient-level
-bootstrap refits by default. Clear any `CLIF_AIM2_BOOTSTRAP_REPS` override
-used for pilot testing. The coordinating center will fit Aim 1 models and
+full Aim 2 run includes the Aalen–Johansen outputs and uses 300 patient-cluster
+bootstrap refits by default. Leave `CLIF_AIM2_BOOTSTRAP_REPS` unset.
+The coordinating center will fit Aim 1 models and
 produce the pooled results and figures.
 
 ```sh

@@ -21,6 +21,9 @@ repo_root <- normalizePath(file.path(dirname(get_script_path()), ".."), winslash
 
 source(file.path(repo_root, "code", "00_project_functions.R"))
 
-install_missing_packages(repo_root)
+install_missing_packages(repo_root, c(
+  "arrow", "dplyr", "jsonlite", "lubridate", "readr", "stringr", "tidyr",
+  "comorbidity", "survival", "sandwich"
+))
 
 message("R package setup complete.")

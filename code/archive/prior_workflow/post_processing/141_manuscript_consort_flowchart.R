@@ -30,11 +30,6 @@ flow_candidates <- c(
   file.path(box_project_dir, "federated_pooled", "all_site_ohca_icu_72h_consort_flow.csv")
 )
 ed_death_path <- file.path(pooled_dir, "all_site_ohca_ed_only_death_never_icu_summary.csv")
-imv12_flow_candidates <- c(
-  file.path(pooled_dir, "all_site_ohca_icu_imv12_discharge_outcome_flow.csv"),
-  file.path(box_project_dir, "federated_pooled", "all_site_ohca_icu_imv12_discharge_outcome_flow.csv")
-)
-
 read_multisite_flow <- function(candidates, source_name) {
   existing <- candidates[file.exists(candidates)]
   if (length(existing) == 0L) {
@@ -93,12 +88,6 @@ n_excluded_pathway <- n_ohca_poa - n_pathway
 n_excluded_exposure <- n_pathway - n_exposure
 n_unclassified <- n_exposure - n_classified
 
-imv12_flow <- read_multisite_flow(imv12_flow_candidates, "IMV12 pooled flow source")
-n_imv12 <- sum(imv12_flow$n[imv12_flow$step == "IMV duration >=12 hours"], na.rm = TRUE)
-if (!is.finite(n_imv12) || n_imv12 <= 0) {
-  stop("Could not derive IMV12 cohort size from pooled IMV12 flow.", call. = FALSE)
-}
-
 ed_hosp <- NA_integer_
 ed_patients <- NA_integer_
 if (file.exists(ed_death_path)) {
@@ -108,8 +97,8 @@ if (file.exists(ed_death_path)) {
 }
 
 source_table <- data.frame(
-  display_order = seq_len(14),
-  section = c(rep("Main inclusion flow", 9), rep("72-hour phenotype assignment", 4), "IMV12 cohort"),
+  display_order = seq_len(13),
+  section = c(rep("Main inclusion flow", 9), rep("72-hour phenotype assignment", 4)),
   label = c(
     "Contributing sites",
     "All ICU admissions in CLIF, 2018-2024",
@@ -119,12 +108,11 @@ source_table <- data.frame(
     "Eligible OHCA ICU cohort: ED/procedure/direct ICU pathway and ICU entry <24h",
     "Excluded: missing admission-day county Tmax or humidity",
     "Exposure-complete OHCA ICU cohort",
-    "Excluded: unclassified 72-hour structured-data phenotype",
+    "Excluded: unknown status at 72 hours",
     "No IMV in first 72h",
     "Extubated by 72h",
     "On IMV at 72h",
-    "Death within 72h",
-    "IMV duration >=12 hours"
+    "Death within 72h"
   ),
   n = c(
     n_sites,
@@ -139,8 +127,7 @@ source_table <- data.frame(
     n_alive_no_imv,
     n_awake_extubated,
     n_limited,
-    n_anoxic,
-    n_imv12
+    n_anoxic
   ),
   stringsAsFactors = FALSE
 )
@@ -194,17 +181,16 @@ dot <- paste(
   node_line("eligible", html_label("Eligible OHCA ICU cohort", "ED/procedure/direct ICU pathway", "ICU entry <24h", paste0("N = ", fmt_n(n_pathway))), width = 4.7, height = 0.9),
   node_line("ex_exposure", html_label_bold_first("Excluded", "Missing admission-day Tmax or humidity", paste0("n = ", fmt_n(n_excluded_exposure))), fill = "#FFF7F3", width = 3.4, height = 0.65, fontsize = 15),
   node_line("exposure", html_label("Admission-day Tmax and humidity available", paste0("N = ", fmt_n(n_exposure))), width = 4.4),
-  node_line("ex_unclassified", html_label_bold_first("Excluded", "Unclassified phenotype", paste0("n = ", fmt_n(n_unclassified))), fill = "#FFF7F3", width = 3.4, height = 0.65, fontsize = 15),
+  node_line("ex_unclassified", html_label_bold_first("Excluded", "Unknown status at 72 hours", paste0("n = ", fmt_n(n_unclassified))), fill = "#FFF7F3", width = 3.4, height = 0.65, fontsize = 15),
   node_line("classified", html_label("Primary analytic cohort of OHCA cases", paste0("N = ", fmt_n(n_classified))), width = 4.4),
   node_line("alive", html_label("No IMV in first 72h", paste0("n = ", fmt_n(n_alive_no_imv))), fill = "#EEF7F2", width = 2.2, height = 0.75, fontsize = 14),
   node_line("awake", html_label("Extubated by 72h", paste0("n = ", fmt_n(n_awake_extubated))), fill = "#EEF7F2", width = 2.2, height = 0.75, fontsize = 14),
   node_line("limited", html_label("On IMV at 72h", paste0("n = ", fmt_n(n_limited))), fill = "#EEF7F2", width = 2.2, height = 0.75, fontsize = 14),
   node_line("anoxic", html_label("Death within 72h", paste0("n = ", fmt_n(n_anoxic))), fill = "#EEF7F2", width = 2.2, height = 0.75, fontsize = 14),
-  node_line("imv12", html_label("IMV duration >=12h", paste0("n = ", fmt_n(n_imv12))), fill = "#FFF4DE", width = 3.0, height = 0.75, fontsize = 15),
   "{rank = same; all; ex_no_ohca;}",
   "{rank = same; poa; ex_pathway;}",
   "{rank = same; eligible; ex_exposure;}",
-  "{rank = same; exposure; ex_unclassified;}",
+  "{rank = same; classified; ex_unclassified;}",
   "{rank = same; alive; awake; limited; anoxic;}",
   edge_line("all", "poa", weight = 10),
   edge_line("all", "ex_no_ohca", weight = 1),
@@ -213,14 +199,11 @@ dot <- paste(
   edge_line("eligible", "exposure", weight = 10),
   edge_line("eligible", "ex_exposure", weight = 1),
   edge_line("exposure", "classified", weight = 10),
-  edge_line("exposure", "ex_unclassified", weight = 1),
+  edge_line("classified", "ex_unclassified", weight = 1),
   edge_line_ports("classified", "s", "alive", "n", weight = 2),
   edge_line_ports("classified", "s", "awake", "n", weight = 2),
   edge_line_ports("classified", "s", "limited", "n", weight = 2),
   edge_line_ports("classified", "s", "anoxic", "n", weight = 2),
-  edge_line_ports("awake", "s", "imv12", "n", weight = 2),
-  edge_line_ports("limited", "s", "imv12", "n", weight = 2),
-  edge_line_ports("anoxic", "s", "imv12", "n", weight = 2),
   "}",
   sep = "\n"
 )
@@ -237,9 +220,9 @@ pdf_path <- file.path(figure_dir, "figure_consort_cohort_flow.pdf")
 tiff_path <- file.path(figure_dir, "figure_consort_cohort_flow.tiff")
 
 writeLines(svg, svg_path)
-rsvg::rsvg_pdf(charToRaw(svg), pdf_path, width = 11, height = 9.0)
+rsvg::rsvg_pdf(charToRaw(svg), pdf_path, width = 11, height = 8.1)
 png_tmp <- tempfile(fileext = ".png")
-rsvg::rsvg_png(charToRaw(svg), png_tmp, width = 6600, height = 5400)
+rsvg::rsvg_png(charToRaw(svg), png_tmp, width = 6600, height = 4860)
 if (requireNamespace("magick", quietly = TRUE)) {
   magick::image_read(png_tmp) |>
     magick::image_background("white", flatten = TRUE) |>
