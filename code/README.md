@@ -1,9 +1,10 @@
 # CLIF-HROHCA site rerun
 
-Run both aims on the same local CLIF 2.1 extract. For **Aim 1**, choose one
-return option. Send county-day counts if your site can share them, or keep
-daily counts local and send fitted model results. **Every site sends the
-Aim 2 export.**
+Run both aims on the same local CLIF 2.1 extract. **Every site generates
+the Aim 1 county-day files and fits the Aim 1 models locally.** Include
+both sets of files and the Aim 2 export in your Box return. If your site
+prefers to keep daily counts local, remove the four files listed in Step 4
+from the return folder after fitting the models.
 
 ## 1. Clone the repository and set the revision
 
@@ -33,7 +34,6 @@ for the rest of the instructions.
 ```sh
 site="UCMC"
 return_dir="output/final/site_rerun/${site}"
-local_aim1="output/final/site_local/${site}"
 if [ ! -f config/config.json ]; then
   cp config/config_template.json config/config.json
 fi
@@ -44,7 +44,6 @@ fi
 ```powershell
 $site = "UCMC"
 $return_dir = "output/final/site_rerun/${site}"
-$local_aim1 = "output/final/site_local/${site}"
 if (-not (Test-Path "config/config.json")) {
   Copy-Item config/config_template.json config/config.json
 }
@@ -77,13 +76,12 @@ follow-up.
   `clif_medication_admin_continuous`, and `clif_patient_assessments`
   for the SOFA sensitivity. Record missing inputs in your site notes.
 
-Choose one package setup command. Both use the repository's local R library.
+Install the packages for both aims in the repository's local R library.
 Daymet weather and daily LGHAP PM₂.₅ are bundled.
 
-| Aim 1 return option | Command |
-|---|---|
-| County-day counts | `Rscript code/00_install_or_restore_packages.R` |
-| Model results only | `Rscript code/00_install_or_restore_packages.R --aim1-models` |
+```sh
+Rscript code/00_install_or_restore_packages.R --aim1-models
+```
 
 ## 3. Verify hospital IDs and counties
 
@@ -101,38 +99,15 @@ the flagged de-identified ID and whether its county is Cook County,
 Illinois (FIPS `17031`). Keep the standalone preflight CSV locally and
 summarize the review in your site notes.
 
-## 4. Prepare one Aim 1 return
+## 4. Export Aim 1 counts and model results
 
-### Option A. County-day counts
+### Generate the county-day files
 
 ```sh
 Rscript code/01_build_ohca_cohort.R --aim1-export "${return_dir}/aim1/${site}_county_day.csv"
 ```
 
-Complete the coverage calendar below. Return the seven generated CSVs in
-`aim1/`. The coordinating center fits the models.
-
-```text
-SITE_county_day.csv
-SITE_county_day.csv.audit.csv
-SITE_county_day.csv.flow.csv
-SITE_county_day.csv.coverage.csv
-SITE_county_day.csv.transfers.csv
-SITE_county_day.csv.subgroups.csv
-SITE_county_day.csv.hospital_linkage.csv
-```
-
-### Option B. Model results only
-
-```sh
-Rscript code/01_build_ohca_cohort.R --aim1-export "${local_aim1}/${site}_county_day.csv"
-```
-
-Complete the coverage calendar below **before fitting the models locally**.
-Keep the county-day inputs in `site_local/`. Then use the commands under
-[Fit Aim 1 locally](#fit-aim-1-locally-option-b-only).
-
-### Complete the coverage calendar for either option
+### Complete the coverage calendar
 
 Edit only `site_status` in `SITE_county_day.csv.coverage.csv`. Confirm
 coverage from extract or reporting records, even on days with admissions.
@@ -147,11 +122,12 @@ leading zeros.
 | `inactive` | The county was outside the site's operating or study coverage. |
 | `unknown` or blank | Reporting completeness could not be established. |
 
-### Fit Aim 1 locally (Option B only)
+### Fit Aim 1 locally
 
-Use the bundled exposure files. Leave `AIM1_PM25_CSV`, `AIM1_LGHAP_DIR`,
-and `AIM1_HISTORICAL_DIR` unset. Run the commands for your shell to fit
-30–35°C contrasts and copy the three aggregate audit files.
+Complete the coverage calendar before fitting the models. Use the bundled
+exposure files and leave `AIM1_PM25_CSV`, `AIM1_LGHAP_DIR`, and
+`AIM1_HISTORICAL_DIR` unset. Run the commands for your shell to fit the
+30–35°C contrasts.
 
 **macOS/Linux**
 
@@ -159,10 +135,7 @@ and `AIM1_HISTORICAL_DIR` unset. Run the commands for your shell to fit
 for hot in 30 31 32 33 34 35; do
   AIM1_HOT_C="$hot" Rscript code/run_aim1.R --site-results \
     "${return_dir}/aim1/${site}_aim1_${hot}c.rds" \
-    "${local_aim1}/${site}_county_day.csv" || break
-done
-for suffix in audit flow hospital_linkage; do
-  cp "${local_aim1}/${site}_county_day.csv.${suffix}.csv" "${return_dir}/aim1/"
+    "${return_dir}/aim1/${site}_county_day.csv" || break
 done
 ```
 
@@ -171,17 +144,29 @@ done
 ```powershell
 foreach ($hot in 30..35) {
   $env:AIM1_HOT_C = "$hot"
-  Rscript code/run_aim1.R --site-results "${return_dir}/aim1/${site}_aim1_${hot}c.rds" "${local_aim1}/${site}_county_day.csv"
+  Rscript code/run_aim1.R --site-results "${return_dir}/aim1/${site}_aim1_${hot}c.rds" "${return_dir}/aim1/${site}_county_day.csv"
   if ($LASTEXITCODE -ne 0) { break }
 }
 Remove-Item Env:AIM1_HOT_C -ErrorAction SilentlyContinue
-foreach ($suffix in "audit", "flow", "hospital_linkage") {
-  Copy-Item "${local_aim1}/${site}_county_day.csv.${suffix}.csv" "${return_dir}/aim1/"
-}
 ```
 
-Verify that `aim1/` contains exactly these nine files. Daily counts,
-the daily coverage calendar, and daily transfer and subgroup CSVs stay local.
+### Check the Aim 1 files before sharing
+
+Verify that `aim1/` contains all **13 files** after export. If your site
+prefers to keep daily counts local, **remove these four files from the
+return folder after all six models have run and before creating the ZIP**.
+You can move them to local storage to keep a copy.
+
+| File with county-day counts | Contents |
+|---|---|
+| `SITE_county_day.csv` | Daily total ICU, probable OHCA, and ED-pathway OHCA admissions by county. |
+| `SITE_county_day.csv.coverage.csv` | Daily reporting calendar and observed ICU admission counts by county. |
+| `SITE_county_day.csv.transfers.csv` | Daily admission and transfer counts by county and admission source. |
+| `SITE_county_day.csv.subgroups.csv` | Daily OHCA counts and ICU denominators by county and demographic subgroup. |
+
+**Every site returns these nine Aim 1 files.** The RDS files contain
+model summaries and the three CSVs contain aggregate cohort or facility
+counts. These files contain no county-day count series.
 
 ```text
 SITE_aim1_30c.rds
@@ -197,9 +182,8 @@ SITE_county_day.csv.hospital_linkage.csv
 
 ## 5. Run Aim 2
 
-Use the same command for either Aim 1 option. The full export includes
-Aalen–Johansen estimates and 300 patient-cluster bootstrap refits by
-default. Leave `CLIF_AIM2_BOOTSTRAP_REPS` unset.
+The full export includes Aalen–Johansen estimates and 300 patient-cluster
+bootstrap refits by default. Leave `CLIF_AIM2_BOOTSTRAP_REPS` unset.
 
 ```sh
 Rscript code/01_build_ohca_cohort.R --aim2-export "${return_dir}/aim2"
@@ -227,8 +211,8 @@ corresponding model could not be estimated.
 Create `SITE_rerun_notes.txt` beside `aim1/` and `aim2/` in your site
 return folder. Include these details.
 
-- Site label, Aim 1 return option, Git commit SHA, CLIF version, extract
-  date or version, and run date.
+- Site label, whether you withheld the four Aim 1 daily-count files,
+  Git commit SHA, CLIF version, extract date or version, and run date.
 - Facility and county confirmations or outstanding flags, reporting gaps,
   and the periods you could verify.
 - Missing inputs, deviations, or failed exports. Name any missing file and
@@ -236,9 +220,9 @@ return folder. Include these details.
 
 Check the two file lists before zipping the site return folder. It should
 contain `aim1/`, `aim2/`, and `SITE_rerun_notes.txt`. Keep source CLIF
-tables, local configuration, preflight CSVs, run logs, and any files under
-`site_local/` at your site. Move any earlier ZIP aside before making the
-new one.
+tables, local configuration, preflight CSVs, run logs, and any withheld
+daily-count files at your site. Move any earlier ZIP aside before making
+the new one.
 
 **macOS/Linux**
 

@@ -25,8 +25,8 @@ ED-pathway OHCA phenotype. Exploratory interaction models compare temperature
 associations by age, sex, and race using subgroup-specific ICU denominators
 for the offset models. Sites complete coverage calendars to distinguish
 confirmed zero-count days from days with unknown or incomplete reporting.
-Sites that keep daily counts local fit the same site-specific models and
-return aggregate results for the same pooling analysis.
+All sites fit the same site-specific models. Sites that keep daily counts
+local return model summaries for the same pooling analysis.
 
 ## Aim 2. Hospital outcomes through ICU day 28
 

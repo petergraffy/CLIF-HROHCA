@@ -14,8 +14,9 @@ Rscript code/post_processing/pool_aim2.R output/final/aim2/pooled output/final/s
 Rscript code/post_processing/reconcile_aim_cohorts.R output/final/site_rerun output/final/aim2/pooled output/final/aim2/reconciled_cohorts.csv
 ```
 
-For a model-results-only site, replace its county-day CSV argument to
-`run_aim1.R` with its RDS for that temperature. Submit one input per site.
+Pass one input per site to `run_aim1.R`. Use the county-day CSV when the
+site returns the complete set of daily-count files. If the site withholds
+daily-count files, pass its RDS for that temperature.
 The primary run defaults to 30°C. For 31–35°C, set `AIM1_HOT_C` to the
 temperature being pooled, pass the matching RDS inputs, and use a separate
 output directory such as `models_35c`. Use the same release for local fits
