@@ -1,10 +1,12 @@
 # Code Workflow
 
+For the manuscript revision, follow the [site rerun instructions](../docs/site_rerun_instructions.md) for setup, commands, and the complete return checklist.
+
 The site-facing workflow is R-only and uses numbered scripts in this folder.
 
 Top-level scripts in `code/` are the site-running workflow. Current coordinating-center pooling, manuscript figures, and other post-processing helpers live in `code/post_processing/`.
 
-Most sites should run:
+For the original 72-hour analysis, run:
 
 Windows PowerShell:
 

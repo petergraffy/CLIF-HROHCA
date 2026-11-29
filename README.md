@@ -2,7 +2,9 @@
 
 Federated CLIF analysis of heat exposure and out-of-hospital cardiac arrest (OHCA) ICU admissions.
 
-Each site runs the same R workflow locally against its own CLIF 2.1 tables. Sites should share only the aggregate outputs in `output/final/federated_exports/`.
+**For the manuscript revision, use the [site rerun instructions](docs/site_rerun_instructions.md)** for the hospital linkage check, the two export commands, and the return checklist.
+
+Each site runs the analysis locally against its own CLIF 2.1 tables. The workflow below documents the original 72-hour analysis.
 
 The top-level `code/` scripts are the site-facing pipeline. Current pooling, manuscript figures, and other aggregate post-processing helpers are kept separately in `code/post_processing/`.
 
@@ -241,4 +243,4 @@ These include site-level DLNM plots, lag-30 diagnostic plots, the OHCA rate time
 
 ## Privacy Boundary
 
-Only share `output/final/federated_exports/`. The exported files are aggregate site-level outputs designed for federated pooling and visual QC. Do not share `output/intermediate/` or local CLIF tables.
+Share the aggregate outputs listed for the workflow you ran. The revision uses the [site rerun checklist](docs/site_rerun_instructions.md#4-return-one-bundle), and the original analysis uses `output/final/federated_exports/`. Keep `output/intermediate/` and local CLIF tables at your site.
