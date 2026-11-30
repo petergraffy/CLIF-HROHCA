@@ -20,12 +20,12 @@ NU,8.0,nu_lfh,NU - Lake Forest,Northwestern Medicine Lake Forest Hospital,60045,
 NU,9.0,nu_vwh,NU - Vally West,Northwestern Medicine Valley West Hospitala,60548,17037,DeKalb County,17007|17089|17093|17099|17103|17111|17141|17201,manual_missing_zip_and_county
 OHSU,1.0,ohsu_main,OHSU - OHSU,Oregon Health & Science University Hospital (Ohsu Hospital And Clinics),97239,41051,Multnomah County,41005|41009|41027|41067|53011|53059,zip_to_county_lookup
 OHSU,2.0,ohsu_hmc,OHSU - HMC,Hillsboro Medical Center,97123,41067,Washington County,41005|41007|41009|41051|41057|41071,zip_to_county_lookup
-Penn,1.0,penn_hup,UPHS (Penn) - HUP,Hospital of the University of Pennsylvania,19104,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
-Penn,2.0,penn_ppmc,UPHS (Penn ) - PPMC,Penn Presbyterian Medical Center,19104,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
-Penn,3.0,penn_pah,UPHS (Penn) - PAH,Pennsylvania Hospital,19107,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
-Penn,4.0,penn_cch,UPHS (Penn) - CCH,Chester County Hospital,19380,42029,Chester County,10003|24015|42011|42045|42071|42091,zip_to_county_lookup
-Penn,5.0,penn_umcop,UPHS (Penn) - UMCOP,Penn Medicine Princeton Medical Center,08536,34023,Middlesex County,34021|34025|34035|34039|36085,zip_to_county_lookup
-Penn,6.0,penn_hupme,UPHS (Penn) - HUPME,Hospital of the University of Pennsylvania – Cedar Avenue,19143,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,manual_missing_zip_and_county
+Penn,1.0,hup,UPHS (Penn) - HUP,Hospital of the University of Pennsylvania,19104,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
+Penn,2.0,ppmc,UPHS (Penn ) - PPMC,Penn Presbyterian Medical Center,19104,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
+Penn,3.0,pah,UPHS (Penn) - PAH,Pennsylvania Hospital,19107,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,zip_to_county_lookup
+Penn,4.0,cch,UPHS (Penn) - CCH,Chester County Hospital,19380,42029,Chester County,10003|24015|42011|42045|42071|42091,zip_to_county_lookup
+Penn,5.0,umcop,UPHS (Penn) - UMCOP,Penn Medicine Princeton Medical Center,08536,34023,Middlesex County,34021|34025|34035|34039|36085,zip_to_county_lookup
+Penn,6.0,hupme,UPHS (Penn) - HUPME,Hospital of the University of Pennsylvania – Cedar Avenue,19143,42101,Philadelphia County,34005|34007|34015|42017|42045|42091,manual_missing_zip_and_county
 RUMC,1.0,RUMC,RUMC,Rush University Medical Center,60612,17031,Cook County,17043|17089|17097|17111|17197|18089,zip_to_county_lookup
 UCMC,1.0,UCMC,UCMC,University of Chicago Medical Center,60637,17031,Cook County,17043|17089|17097|17111|17197|18089,zip_to_county_lookup
 UCSF,1.0,1000,UCSF Parnassus,UCSF Helen Diller Medical Center at Parnassus Heights,94143,06075,San Francisco County,06081,zip_to_county_lookup
