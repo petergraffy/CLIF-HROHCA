@@ -32,9 +32,10 @@ geography <- read.csv(file.path(root, "reference/clif_hospital_geography.csv"),
                       colClasses = "character")
 pm_path <- Sys.getenv("AIM1_PM25_CSV")
 lghap_dir <- Sys.getenv("AIM1_LGHAP_DIR")
+bundled_lghap_dir <- file.path(root, "exposome", "lghap_pm25_county")
 if (nzchar(pm_path) && nzchar(lghap_dir)) stop("Set only one of AIM1_LGHAP_DIR and AIM1_PM25_CSV.")
 if (!nzchar(pm_path) && !nzchar(lghap_dir)) {
-  lghap_dir <- file.path(root, "exposome", "lghap_pm25_county")
+  lghap_dir <- bundled_lghap_dir
 }
 historical_dir <- Sys.getenv("AIM1_HISTORICAL_DIR")
 proxy_sites <- strsplit(Sys.getenv("AIM1_PROXY_SITES"), ",", fixed = TRUE)[[1L]]
@@ -200,9 +201,14 @@ aim1_input_hashes <- function(paths) {
 }
 signature <- NULL
 if (site_results || length(results_paths)) {
-  if (nzchar(historical_dir) || nzchar(pm_path) ||
-      normalizePath(lghap_dir, mustWork = TRUE) != file.path(root, "exposome", "lghap_pm25_county")) {
-    stop("Model-results pooling uses the bundled weather and LGHAP files and the standard county linkage.")
+  uses_bundled_lghap <- FALSE
+  if (!nzchar(pm_path)) {
+    lghap_paths <- normalizePath(c(lghap_dir, bundled_lghap_dir), winslash = "/", mustWork = TRUE)
+    if (.Platform$OS.type == "windows") lghap_paths <- tolower(lghap_paths)
+    uses_bundled_lghap <- lghap_paths[[1L]] == lghap_paths[[2L]]
+  }
+  if (nzchar(historical_dir) || !uses_bundled_lghap) {
+    stop("Model-results pooling requires the bundled weather and LGHAP files.")
   }
   signature_files <- c(
     "code/run_aim1.R", "code/aim1_subgroup_interactions.R", "code/01_build_ohca_cohort.R",

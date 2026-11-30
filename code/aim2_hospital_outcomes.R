@@ -140,7 +140,7 @@ aim2_exits <- function(cohort, patient, adt) {
 aim2_vfd <- function(cohort, respiratory, gap_hours = 6, start_day = 0) {
   support <- tibble(hospitalization_id = character(), n_support_records = integer(),
                     imv_hours = numeric(), last_support_imv = logical())
-  if (!is.null(respiratory) && nrow(respiratory)) {
+  if (isTRUE(nrow(respiratory) > 0L)) {
     support <- respiratory |>
       transmute(hospitalization_id = as.character(hospitalization_id),
                 recorded = as_utc_datetime(recorded_dttm), device = normalize_category(device_category)) |>
@@ -524,6 +524,13 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
   respiratory <- read_clif_table(tables_path, file_type, "respiratory_support",
                                   columns = c("hospitalization_id", "recorded_dttm", "device_category"),
                                   required = FALSE)
+  if (inherits(respiratory, "ArrowTabular")) respiratory <- as.data.frame(respiratory)
+  if (!is.null(respiratory) && !is.data.frame(respiratory)) {
+    warning("Could not use clif_respiratory_support as a table (returned ",
+            paste(class(respiratory), collapse = "/"), "). Continuing with respiratory support unavailable.",
+            call. = FALSE, immediate. = TRUE)
+    respiratory <- NULL
+  }
   cohort <- aim2_vfd(cohort, respiratory)
   d <- aim2_model_data(cohort)
   endpoints <- aim2_exit_endpoints

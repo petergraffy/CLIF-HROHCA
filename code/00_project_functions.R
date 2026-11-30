@@ -150,7 +150,8 @@ read_clif_table <- function(tables_path, file_type, table_name, columns = NULL, 
   } else if (file_type == "parquet") {
     arrow::read_parquet(path, col_select = dplyr::all_of(selected))
   } else {
-    readr::read_csv(path, col_select = dplyr::all_of(selected), show_col_types = FALSE)
+    col_types <- if ("hospital_id" %in% selected) readr::cols(hospital_id = readr::col_character())
+    readr::read_csv(path, col_select = dplyr::all_of(selected), col_types = col_types, show_col_types = FALSE)
   }
   for (column in missing) out[[column]] <- rep(NA, nrow(out))
   out[, intersect(requested, names(out)), drop = FALSE]
@@ -392,6 +393,28 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
   stopifnot(!anyDuplicated(all$hospitalization_id))
   key <- match(tolower(all$hospital_id), tolower(geography$hospital_id))
   key <- coalesce(key, match(key_number(all$hospital_id), key_number(geography$hospital_number)))
+  aliases_path <- config$hospital_id_aliases_path %||% ""
+  if (nzchar(aliases_path)) {
+    aliases_path <- path.expand(aliases_path)
+    if (!grepl("^(/|[A-Za-z]:/|\\\\)", aliases_path)) aliases_path <- file.path(repo_root, aliases_path)
+    aliases <- readr::read_csv(aliases_path, show_col_types = FALSE,
+                              col_types = readr::cols(.default = readr::col_character()))
+    if (!all(c("observed_hospital_id", "hospital_id") %in% names(aliases))) {
+      stop("Hospital ID aliases CSV requires observed_hospital_id and hospital_id columns.", call. = FALSE)
+    }
+    observed <- tolower(normalize_hospital_id(aliases$observed_hospital_id))
+    target <- match(tolower(normalize_hospital_id(aliases$hospital_id)), tolower(geography$hospital_id))
+    if (anyNA(observed) || anyDuplicated(observed) || anyNA(target)) {
+      stop("Hospital ID aliases need unique, nonblank observed IDs and canonical IDs for the configured site.",
+           call. = FALSE)
+    }
+    existing <- coalesce(match(observed, tolower(geography$hospital_id)),
+                         match(key_number(observed), key_number(geography$hospital_number)))
+    if (any(!is.na(existing) & existing != target)) {
+      stop("Hospital ID aliases cannot change an existing hospital mapping.", call. = FALSE)
+    }
+    key <- coalesce(key, target[match(tolower(all$hospital_id), observed)])
+  }
   county <- geography$hospital_county_fips[key]
   unique_counties <- unique(geography$hospital_county_fips)
   fallback <- is.na(county) & length(unique_counties) == 1L

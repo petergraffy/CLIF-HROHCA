@@ -42,6 +42,9 @@ counts and all six local model results (30–35°C), and runs the full Aim 2
 export. It reads only the CLIF columns needed by the analyses. The completed
 return is in `output/final/site_rerun/<SITE>/`.
 
+If the run stops at hospital linkage, follow the
+[hospital ID troubleshooting steps](../config/README.md#resolve-hospital-ids).
+
 ## 3. Review and upload to Box
 
 1. Review the Aim 1 hospital linkage CSV against your facility roster. Record

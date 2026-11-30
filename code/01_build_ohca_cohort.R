@@ -164,6 +164,12 @@ preflight_path <- if (preflight_only) export_path else if (export_aim1)
 report_hospital_preflight(summarize_hospital_linkage(all_icu, linkage, geography, site_name),
                           preflight_path, site_name)
 if (preflight_only) quit(save = "no")
+if (nrow(linkage) > 0L && all(is.na(linkage$county_fips))) {
+  stop("Hospital ID preflight [", site_name, "]: no ICU admissions could be assigned a county. ",
+       "Review hospital_linkage_status in ", preflight_path, ". ",
+       "Confirm the first ICU hospital IDs in clif_adt and see config/README.md for local aliases.",
+       call. = FALSE)
+}
 
 diagnosis_source <- NULL
 for (candidate in c("hospital_diagnosis", "admission_diagnosis")) {
