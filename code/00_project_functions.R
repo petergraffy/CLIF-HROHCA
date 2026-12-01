@@ -374,8 +374,9 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
   geography <- get_site_geography(repo_root, config)$geography
   if (anyNA(geography$hospital_county_fips)) stop("Missing county in the hospital crosswalk.")
   key_number <- function(x) sub("[.]0+$", "", x)
+  hospital_numbers <- key_number(normalize_hospital_id(geography$hospital_number))
   stopifnot(!anyDuplicated(tolower(geography$hospital_id)),
-            !anyDuplicated(key_number(geography$hospital_number)))
+            !anyDuplicated(hospital_numbers, incomparables = NA_character_))
   first_icu <- adt |>
     mutate(hospital_id = normalize_hospital_id(.data$hospital_id)) |>
     filter(stringr::str_detect(tolower(.data$location_category), "icu")) |>
@@ -392,7 +393,7 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
     left_join(first_icu, by = "hospitalization_id")
   stopifnot(!anyDuplicated(all$hospitalization_id))
   key <- match(tolower(all$hospital_id), tolower(geography$hospital_id))
-  key <- coalesce(key, match(key_number(all$hospital_id), key_number(geography$hospital_number)))
+  key <- coalesce(key, match(key_number(all$hospital_id), hospital_numbers, incomparables = NA_character_))
   aliases_path <- config$hospital_id_aliases_path %||% ""
   if (nzchar(aliases_path)) {
     aliases_path <- path.expand(aliases_path)
@@ -409,7 +410,7 @@ first_icu_hospital_county <- function(all_icu, adt, repo_root, config) {
            call. = FALSE)
     }
     existing <- coalesce(match(observed, tolower(geography$hospital_id)),
-                         match(key_number(observed), key_number(geography$hospital_number)))
+                         match(key_number(observed), hospital_numbers, incomparables = NA_character_))
     if (any(!is.na(existing) & existing != target)) {
       stop("Hospital ID aliases cannot change an existing hospital mapping.", call. = FALSE)
     }

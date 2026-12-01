@@ -1,8 +1,10 @@
 site_name,hospital_number,hospital_id,hospital_id_name,hospital_full_name,hospital_zipcode,hospital_county_fips,hospital_county_name,adjacent_county_fips,county_source
 Emory,1.0,EUH,Emory University - EUH,Emory University Hospital,30322,13089,DeKalb County,13063|13121|13135|13151|13247,zip_to_county_lookup
-Emory,2.0,ECLH,Emory University - ECLH,Emory Crawford Long Hospital (Now it is Midtown Hospital),30308,13121,Fulton County,13045|13057|13063|13067|13077|13089|13097|13113|13117|13135,zip_to_county_lookup
+Emory,2.0,EUHM,Emory University - EUHM,Emory University Hospital Midtown,30308,13121,Fulton County,13045|13057|13063|13067|13077|13089|13097|13113|13117|13135,zip_to_county_lookup
 Emory,3.0,ESJH,Emory University - ESJH,Emory St Joseph Hospital,30342,13121,Fulton County,13045|13057|13063|13067|13077|13089|13097|13113|13117|13135,manual_missing_zip_and_county
 Emory,4.0,EJCH,Emory University - EJCH,Emory Johns Creek Hospital,30097,13135,Gwinnett County,13013|13089|13117|13121|13139|13157|13247|13297,zip_to_county_lookup
+Emory,,EDH,Emory University - EDH,Emory Decatur Hospital,30033,13089,DeKalb County,13063|13121|13135|13151|13247,emory_real_property_disclosure
+Emory,,EHH,Emory University - EHH,Emory Hillandale Hospital,30058,13089,DeKalb County,13063|13121|13135|13151|13247,emory_real_property_disclosure
 JHU,1.0,JHH,JHU - JHH,Johns Hopkins Hospital,21287,24510,Baltimore city,24003|24005,zip_to_county_lookup
 JHU,2.0,BMC,JHU-BMC,Johns Hopkins Bayview Medical Center,21224,24510,Baltimore city,24003|24005,zip_to_county_lookup
 JHU,3.0,SUB,JHU-SUB,Suburban Hospital (Johns Hopkins Medicine),20814,24031,Montgomery County,11001|24021|24027|24033|51013|51059|51107,zip_to_county_lookup
