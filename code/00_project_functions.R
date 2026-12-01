@@ -124,7 +124,7 @@ read_clif_table <- function(tables_path, file_type, table_name, columns = NULL, 
   message("Reading ", basename(path))
   requested <- unique(c(required_columns, columns, optional_columns))
   if (!length(requested)) {
-    if (file_type == "parquet") return(arrow::read_parquet(path))
+    if (file_type == "parquet") return(tibble::as_tibble(arrow::read_parquet(path)))
     return(readr::read_csv(path, show_col_types = FALSE))
   }
 
@@ -148,7 +148,8 @@ read_clif_table <- function(tables_path, file_type, table_name, columns = NULL, 
   out <- if (!length(selected)) {
     tibble::tibble()
   } else if (file_type == "parquet") {
-    arrow::read_parquet(path, col_select = dplyr::all_of(selected))
+    # Parquet metadata can restore data.table, which has different column indexing.
+    tibble::as_tibble(arrow::read_parquet(path, col_select = dplyr::all_of(selected)))
   } else {
     col_types <- if ("hospital_id" %in% selected) readr::cols(hospital_id = readr::col_character())
     readr::read_csv(path, col_select = dplyr::all_of(selected), col_types = col_types, show_col_types = FALSE)

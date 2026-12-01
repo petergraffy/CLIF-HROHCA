@@ -337,7 +337,7 @@ aim2_exit_endpoints <- c("death", "hospice", aim2_live_exits)
 
 aim2_adjustment <- function(d) {
   baseline <- c("age_at_admission", "sex", "race", "ethnicity", "charlson", "year", "season_sin", "season_cos")
-  kept <- baseline[vapply(d[baseline], n_distinct, integer(1)) > 1L]
+  kept <- baseline[vapply(select(d, all_of(baseline)), n_distinct, integer(1)) > 1L]
   c("temp_1", "temp_2", "temp_3", "splines::ns(rmax_mean_pct, df = 3)", kept)
 }
 
