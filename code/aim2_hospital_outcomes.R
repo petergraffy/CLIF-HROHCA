@@ -219,14 +219,15 @@ aim2_model_data <- function(cohort) {
   bind_cols(d, aim2_temperature(d$tmax_mean_c))
 }
 
-aim2_cause_specific <- function(d, endpoint, rhs) {
+aim2_cause_specific <- function(d, endpoint, rhs, penalized = FALSE) {
   ridge <- survival::ridge
   exits <- if (endpoint == "death_or_hospice") c("death", "hospice") else endpoint
   d$target_event <- as.integer(d$event %in% exits)
   if (sum(d$target_event) < length(rhs) + 2L) stop("Too few events for prespecified covariates")
   form <- reformulate(rhs, response = "survival::Surv(time, target_event)")
-  # Efron ties and a patient-level sandwich accommodate repeat hospitalizations.
-  fit <- survival::coxph(form, data = d, cluster = model_patient,
+  # coxph only supports patient-clustered variance for unpenalized models.
+  fit <- survival::coxph(form, data = d, cluster = if (!penalized) model_patient,
+                        robust = !penalized,
                         x = TRUE, model = TRUE, ties = "efron", singular.ok = FALSE)
   if (any(!is.finite(coef(fit)))) stop("Non-estimable Cox coefficients")
   list(fit = fit, n_events = sum(d$target_event))
@@ -343,10 +344,10 @@ aim2_adjustment <- function(d) {
 
 aim2_exit_models <- function(d, model_terms, endpoints = c(aim2_exit_endpoints, "death_or_hospice"),
                              force_ridge = FALSE) {
-  fit_exits <- function(data, terms) {
+  fit_exits <- function(data, terms, penalized = FALSE) {
     lapply(terms, function(rhs) {
       setNames(lapply(endpoints, function(endpoint)
-        tryCatch(withCallingHandlers(aim2_cause_specific(data, endpoint, rhs),
+        tryCatch(withCallingHandlers(aim2_cause_specific(data, endpoint, rhs, penalized),
                                      warning = function(w) stop(conditionMessage(w))), error = identity)), endpoints)
     })
   }
@@ -363,7 +364,8 @@ aim2_exit_models <- function(d, model_terms, endpoints = c(aim2_exit_endpoints, 
     d <- bind_cols(d, as.data.frame(demographics))
     penalty <- paste0("ridge(", paste(colnames(demographics), collapse = ", "),
                       ", theta = 1, scale = FALSE)")
-    fits <- fit_exits(d, lapply(model_terms, function(rhs) c(setdiff(rhs, demographic_terms), penalty)))
+    fits <- fit_exits(d, lapply(model_terms, function(rhs) c(setdiff(rhs, demographic_terms), penalty)),
+                      penalized = TRUE)
     method <- "ridge_demographic_nuisance"
   }
   if (is.null(fits)) fits <- fit_exits(d, model_terms)
@@ -569,6 +571,7 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
                paste("Diagnosis table:", diagnosis_source),
                paste("Model adjustment:", paste(aim2_adjustment(d), collapse = " + ")),
                paste("Cox method:", primary$cox$method),
+               "Cox standard errors use patient-clustered variance for unpenalized fits and model-based variance for ridge fits.",
                "VFD: zero for index-stay death by day 28; otherwise 28 minus documented cumulative IMV days.",
                "Six-hour respiratory carry-forward, clipped at the next documentation, observed end, and day 28.",
                "Early eligible live discharges are assumed alive and free from IMV to day 28.",
