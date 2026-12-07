@@ -7,6 +7,7 @@ if (length(args) > 1L || (length(args) && !nzchar(args[[1L]]))) {
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
 root <- dirname(dirname(normalizePath(script)))
 source(file.path(root, "code", "00_project_functions.R"))
+source(file.path(root, "code", "prepare_site_return.R"))
 ensure_user_library(root)
 
 run_step <- function(script_name, ...) {
@@ -83,8 +84,9 @@ if (length(revision) != 1L) revision <- "[record the study release revision]"
 writeLines(c(paste("Site:", site), paste("Git revision:", revision), paste("Run date:", Sys.Date()),
              "CLIF version and extract date/version: [complete]",
              "Facility and county review, reporting gaps, and inputs or fits unavailable: [complete]",
-             "Aim 1 daily-count files withheld from the Box return: [yes/no]"),
+             "Aim 1 daily-count files withheld from the Box return: yes"),
            file.path(stage, paste0(site, "_rerun_notes.txt")))
+prepare_site_return(stage, file.path(stage, "box_return", site), site)
 
 previous <- NULL
 if (dir.exists(output)) {
@@ -98,4 +100,4 @@ if (!file.rename(stage, output)) {
   stop("Could not publish the completed return. It is available at ", stage, call. = FALSE)
 }
 if (!is.null(previous)) message("Previous output preserved at ", previous)
-message("Both aims complete. Review the return before uploading to Box: ", output)
+message("Both aims complete. Review and upload only: ", file.path(output, "box_return", site))
