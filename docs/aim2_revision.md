@@ -3,25 +3,22 @@
 ## Main manuscript figures
 
 1. **Figure 1. CLIF study sites and county-level exposures.** Four CONUS panels show study sites, mean daily maximum temperature, mean daily maximum relative humidity, and mean daily PM₂.₅ for 2018–2024.
-2. **Figure 2. Temperature and OHCA ICU admissions.** Primary admission-count DLNM with county-day and OHCA admission-day temperature densities.
-3. **Figure 3. Unadjusted 28-day hospital outcomes.** Aalen–Johansen curves for hospital death, hospice, and discharge home by cumulative temperature threshold, with observed numbers at risk.
-4. **Figure 4. Adjusted cause-specific Cox estimates.** Site and pooled hazard ratios for the same outcomes at 30°C versus 20°C.
+2. **Figure 2. Temperature and OHCA ICU admissions.** Pooled OHCA count exposure-response curve over lags 0–5 versus 20°C, with pointwise 95% confidence intervals and temperature densities for hospital county-days and OHCA admissions at sites with daily counts.
+3. **Figure 3. Reference-temperature sensitivity.** Heatmap of pooled OHCA admission count ratios at 30–35°C versus reference temperatures of 15–25°C.
+4. **Figure 4. Unadjusted 28-day hospital outcomes.** Aalen–Johansen curves for hospital death, hospice, and discharge home by cumulative temperature threshold, with observed numbers at risk.
 
-## Main tables and supplement
+## Main table and supplement
 
-### Main tables
-
-1. **Table 1. Cohort characteristics and analysis denominators.** Show characteristics for the eligible OHCA cohort and, in a separate block, the numbers contributing to Aim 1, the Aim 2 Cox models, and the VFD analysis. Include age, sex, race, ethnicity, Charlson, and missingness. Use the same frozen cohort for the descriptive rows. The flow and model denominators are available. The Aim 2 site export includes age and Charlson distributions, demographic counts with missing and unknown shown separately, 28-day index-hospital dispositions, and county weather and PM₂.₅ summaries. The Table 1 race classification includes American Indian or Alaska Native and Native Hawaiian or Other Pacific Islander in Other. Keep the detailed site-by-site breakdown in the supplement.
-2. **Table 2. Main associations at 30°C versus 20°C.** Use separate Aim 1 and Aim 2 blocks. Report the primary cumulative OHCA count ratio for lag days 0–5, adjusted cause-specific hazard ratios and day-28 risk differences for hospital death, hospice, and home discharge, and the adjusted difference in mean ventilator-free days. Include 95% intervals, contributing sites, and model denominators. Pilot source estimates are available. Assemble and check the final table after the rerun.
+**Table 1. Cohort characteristics.** The site export includes age and Charlson distributions, demographic counts, 28-day index-hospital dispositions, and county weather and PM₂.₅ summaries. The race classification includes American Indian or Alaska Native and Native Hawaiian or Other Pacific Islander in Other. Combine Other, Unknown, and Missing within each demographic characteristic for presentation.
 
 ### Supplemental figures
 
-1. **Figure S1. Cohort flow.** Pilot mockup available. Regenerate from reconciled site returns.
-2. **Figure S2. All-ICU and OHCA-offset associations.** Two-panel pilot figure available.
-3. **Figure S3. Aim 1 subgroup interactions.** Pilot forest plot available for age, sex, and race, with count and subgroup-specific offset models.
-4. **Figure S4. Lag profiles.** Pilot lag-specific and cumulative plots available.
-5. **Figure S5. Reference-temperature sensitivity.** Pilot plot available for 15–25°C reference temperatures.
-6. **Figure S6. Adjusted cumulative incidence.** Unified pilot figure available, with site contributions by temperature and observed numbers at risk.
+1. **Figure S1.** Cohort flow.
+2. **Figure S2.** Site-specific OHCA admission counts.
+3. **Figure S3.** OHCA volume and the ICU denominator.
+4. **Figure S4.** Lag-specific and cumulative temperature associations.
+5. **Figure S5.** Exploratory effect modification by age, sex, and race.
+6. **Figure S6.** Pooled cause-specific hazard ratios for 28-day hospital outcomes at 30–35°C versus 20°C.
 
 ### Supplemental tables and methods
 

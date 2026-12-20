@@ -227,11 +227,13 @@ local_sites <- vapply(panels, function(panel) panel$site_name[[1L]], character(1
 # Share an explicit allowlist of summaries. Never serialize the fit or the daily panel.
 fit_fields <- c("estimates", "coefficients", "covariance", "reference_sensitivity",
                 "partial_lags", "individual_lags", "temperature_support", "temp_range")
+if (length(results_paths)) source(file.path(root, "code", "aim1_signature_compat.R"))
 read_site_results <- function(path) {
   result <- readRDS(path)
   site <- result$site
   if (!identical(result$format_version, 1L) || length(site) != 1L ||
-      !site %in% geography$site_name || !identical(result$signature, signature)) {
+      !site %in% geography$site_name ||
+      !aim1_signatures_compatible(result$signature, signature, site, geography, root)) {
     stop("Incompatible Aim 1 site results: ", path, ". Check the release, exposure files and target temperature.")
   }
   model_labels <- vapply(result$fits, function(fit) {

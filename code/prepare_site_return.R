@@ -6,7 +6,7 @@ prepare_site_return <- function(run_dir, output_dir, site) {
   aim2_files <- c(
     "aalen_johansen.csv", "aalen_johansen_temperature_threshold.csv",
     "cif_bootstrap_failures.csv", "cif_bootstrap_se.csv", "cif_bootstrap_status.csv",
-    "cohort_flow.csv", "coverage.csv", "covid_era_coverage.csv", "covid_era_estimates.csv",
+    "cohort_flow.csv", "coverage.csv", "cox_covariate_estimates.csv", "covid_era_coverage.csv", "covid_era_estimates.csv",
     "covid_era_model_status.csv", "day28_risk_difference_se.csv", "ed_pathway_coverage.csv",
     "ed_pathway_estimates.csv", "ed_pathway_model_status.csv", "estimates.csv", "hospital_linkage.csv",
     "model_status.csv", "proportional_hazards.csv", "sofa_landmark_coverage.csv",

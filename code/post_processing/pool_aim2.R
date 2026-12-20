@@ -51,6 +51,30 @@ readr::write_csv(audit, file.path(output_dir, "site_coverage.csv"))
 readr::write_csv(status, file.path(output_dir, "site_model_status.csv"))
 readr::write_csv(pool_standard(supported(estimates)), file.path(output_dir, "pooled_estimates.csv"))
 
+covariate_files <- file.path(sites, "cox_covariate_estimates.csv")
+covariate_files <- covariate_files[file.exists(covariate_files)]
+if (length(covariate_files)) {
+  covariate_types <- readr::cols(.default = readr::col_character(), n = readr::col_double(),
+                                 log_ratio = readr::col_double(), se = readr::col_double())
+  covariates <- bind_rows(lapply(covariate_files, readr::read_csv, col_types = covariate_types))
+  stopifnot(all(covariates$site %in% audit$site),
+            !anyDuplicated(select(covariates, site, endpoint, covariate, contrast)))
+  model_keys <- c("site", "endpoint", "n", "method")
+  primary_cox <- filter(estimates, model == "cause_specific_cox") |>
+    distinct(across(all_of(model_keys)))
+  if (nrow(anti_join(covariates, primary_cox, by = model_keys)))
+    stop("Cox covariate estimates do not match the site, endpoint, cohort size, and method of the primary models.")
+  pooled_covariates <- covariates |>
+    filter(is.finite(log_ratio), is.finite(se), se > 0) |>
+    group_by(endpoint, covariate, contrast) |>
+    group_modify(function(data, key) {
+      pooled <- pool_effect(data, "log_ratio", "se", ratio = TRUE)
+      mutate(pooled, k_ridge = rep(sum(data$method == "ridge_demographic_nuisance"), nrow(pooled)))
+    }) |>
+    ungroup()
+  readr::write_csv(pooled_covariates, file.path(output_dir, "pooled_cox_covariates.csv"))
+}
+
 pool_sensitivity <- function(prefix, label) {
   sensitivity_sites <- sites[file.exists(file.path(sites, paste0(prefix, "_coverage.csv")))]
   if (!length(sensitivity_sites)) return(invisible(NULL))

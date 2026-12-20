@@ -305,6 +305,61 @@ aim2_temperature_parameters <- function(fit, covariance, endpoint, n) {
          covariance_temp_3 = covariance[terms, terms[3]])
 }
 
+aim2_cox_covariates <- function(fits, d, method) {
+  # Paired scenarios keep every other predictor fixed, including for ridge fits.
+  template <- d[rep(1L, 2L), , drop = FALSE]
+  rows <- list()
+  add <- function(covariate, contrast, changes) {
+    scenario <- template
+    for (name in names(changes)) scenario[[name]] <- changes[[name]]
+    rows[[length(rows) + 1L]] <<- list(covariate = covariate, contrast = contrast, scenario = scenario)
+  }
+  if (n_distinct(d$age_at_admission) > 1L)
+    add("Age", "Per 10 years", list(age_at_admission = c(60, 70)))
+  if (n_distinct(d$charlson) > 1L)
+    add("Charlson score", "Per 1 point", list(charlson = c(0, 1)))
+  if (min(d$rmax_mean_pct) <= 70 && max(d$rmax_mean_pct) >= 80)
+    add("Maximum relative humidity", "80% vs 70%", list(rmax_mean_pct = c(70, 80)))
+  season_days <- c("April 1" = 90, "July 1" = 181)
+  for (season in names(season_days)) {
+    angle <- 2 * pi * c(0, season_days[[season]]) / 365.25
+    add("Season", paste(season, "vs January 1"), list(season_sin = sin(angle), season_cos = cos(angle)))
+  }
+  factors <- c(sex = "Sex", race = "Race", ethnicity = "Ethnicity", year = "Admission year")
+  references <- c(sex = "Female", race = "White", ethnicity = "Non-Hispanic", year = "2018")
+  for (name in names(factors)) {
+    ref <- references[[name]]
+    observed <- levels(droplevels(d[[name]]))
+    if (!ref %in% observed) next
+    for (value in setdiff(observed, ref)) {
+      values <- factor(c(ref, value), levels = levels(d[[name]]))
+      add(factors[[name]], paste(value, "vs", ref), setNames(list(values), name))
+    }
+  }
+  scenarios <- bind_rows(lapply(rows, "[[", "scenario"))
+  if (method == "ridge_demographic_nuisance") {
+    terms <- intersect(c("sex", "race", "ethnicity"), aim2_adjustment(d))
+    design <- model.matrix(reformulate(terms), scenarios)[, -1L, drop = FALSE]
+    scenarios[paste0("demographic_", seq_len(ncol(design)))] <- as.data.frame(design)
+  }
+  template_output <- tibble(endpoint = character(), covariate = character(), contrast = character(),
+                            log_ratio = double(), se = double(), n = integer(), method = character())
+  bind_rows(template_output, lapply(names(fits), function(endpoint) {
+    fit <- fits[[endpoint]]
+    coefficients <- coef(fit)
+    # Ridge coefficients and their corresponding design columns have different names.
+    design <- model.matrix(fit, data = scenarios)[, colnames(fit$x), drop = FALSE]
+    covariance <- vcov(fit)
+    bind_rows(lapply(seq_along(rows), function(i) {
+      delta <- design[2L * i, ] - design[2L * i - 1L, ]
+      if (!any(delta != 0)) return(NULL)
+      tibble(endpoint, covariate = rows[[i]]$covariate, contrast = rows[[i]]$contrast,
+             log_ratio = sum(delta * coefficients), se = sqrt(drop(delta %*% covariance %*% delta)),
+             n = fit$n, method)
+    }))
+  }))
+}
+
 aim2_vfd_estimates <- function(d, rhs) {
   fit <- glm(reformulate(rhs, response = "vfd"), data = d,
              family = quasipoisson(link = "log"), na.action = na.fail)
@@ -505,6 +560,21 @@ run_aim2_aj_site <- function(output_dir, cohort, patient, adt, root, site) {
   aim2_write_site_tables(aim2_observed_cif(d), output_dir, site)
 }
 
+run_aim2_cox_site <- function(output_dir, cohort, hospitalizations, patient, diagnosis, adt,
+                              diagnosis_source, root, site) {
+  d <- cohort |>
+    aim2_charlson(hospitalizations, diagnosis, diagnosis_source) |>
+    aim2_exposures(root) |>
+    aim2_exits(patient, adt) |>
+    aim2_model_data()
+  cox <- aim2_exit_models(d, list(primary = aim2_adjustment(d)))
+  outcomes <- Filter(function(result) !inherits(result, "error"), cox$fits$primary)
+  if (!length(outcomes)) stop("No primary Cox models could be fitted")
+  fits <- lapply(outcomes, "[[", "fit")
+  aim2_write_site_tables(list(cox_covariate_estimates = aim2_cox_covariates(fits, cox$data, cox$method)),
+                         output_dir, site)
+}
+
 aim2_write_site_tables <- function(tables, output_dir, site) {
   dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
   for (name in names(tables)) {
@@ -557,6 +627,7 @@ run_aim2_site <- function(output_dir, cohort, hospitalizations, patient, diagnos
               vfd_deaths_zero = sum(d_vfd$event == "death"),
               vfd_mean = mean(d_vfd$vfd), mean_imv_days_measured = mean(d_vfd$imv_hours / 24, na.rm = TRUE))
   tables <- list(estimates = primary$estimates, model_status = primary$status,
+                 cox_covariate_estimates = aim2_cox_covariates(fits, primary$cox$data, primary$cox$method),
                  coverage = audit, vfd_status = count(cohort, vfd_status, name = "n"),
                  proportional_hazards = primary$ph, standardized_cif = incidence,
                  standardized_day28 = if (nrow(incidence)) filter(incidence, day == aim2_horizon) else incidence)

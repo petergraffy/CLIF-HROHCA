@@ -88,7 +88,8 @@ collapse_pathway <- function(x) {
 }
 
 export_args <- commandArgs(trailingOnly = TRUE)
-modes <- c("--site-export", "--hospital-id-preflight", "--aim1-export", "--aim2-export", "--aim2-aj-export")
+modes <- c("--site-export", "--hospital-id-preflight", "--aim1-export", "--aim2-export", "--aim2-aj-export",
+           "--aim2-cox-export")
 if (length(export_args) != 2L || !export_args[[1L]] %in% modes || !nzchar(export_args[[2L]])) {
   stop("Usage: Rscript code/01_build_ohca_cohort.R {",
        paste(modes, collapse = " | "), "} OUTPUT_PATH", call. = FALSE)
@@ -104,7 +105,7 @@ site_name <- config$site_name
 
 preflight_only <- mode == "--hospital-id-preflight"
 export_aim1 <- mode %in% c("--site-export", "--aim1-export")
-export_aim2 <- mode %in% c("--site-export", "--aim2-export", "--aim2-aj-export")
+export_aim2 <- mode %in% c("--site-export", "--aim2-export", "--aim2-aj-export", "--aim2-cox-export")
 aim1_path <- if (mode == "--site-export")
   file.path(export_path, "aim1", paste0(site_name, "_county_day.csv")) else export_path
 aim2_dir <- if (mode == "--site-export") file.path(export_path, "aim2") else export_path
@@ -273,6 +274,11 @@ ohca <- ohca |>
 source(file.path(repo_root, "code", "aim2_hospital_outcomes.R"))
 if (mode == "--aim2-aj-export") {
   run_aim2_aj_site(aim2_dir, ohca, patient, adt_min, repo_root, site_name)
+  quit(save = "no")
+}
+if (mode == "--aim2-cox-export") {
+  run_aim2_cox_site(aim2_dir, ohca, hosp_source, patient, diagnosis, adt_min,
+                   diagnosis_source, repo_root, site_name)
   quit(save = "no")
 }
 source(file.path(repo_root, "code", "aim2_table1.R"))

@@ -109,8 +109,10 @@ sites_map <- ggplot() +
                color = "#4E6976", linewidth = .27) +
   geom_point(data = site_points, aes(x, y), shape = 21, size = 2.5,
              fill = "#086B71", color = "white", stroke = .45) +
-  geom_text(data = site_text, aes(label_x, label_y, label = label, hjust = align),
-            vjust = .5, lineheight = .88, size = 3.15, color = "#172B3A", fontface = "bold") +
+  geom_label(data = site_text, aes(label_x, label_y, label = label, hjust = align),
+             vjust = .5, lineheight = .88, size = 3.0, color = "#172B3A", fontface = "bold",
+             fill = "white", linewidth = .25, label.padding = grid::unit(.17, "lines"),
+             label.r = grid::unit(.10, "lines")) +
   map_coord + labs(title = "(A)  CLIF study sites") + map_theme
 
 exposure_map <- function(data, value, title, unit, palette, breaks) {
@@ -132,10 +134,7 @@ pollution_map <- exposure_map(pm_mapped, "pm25_ug_m3", expression(bold("(D)  Mea
                                c("#FAEED1", "#EDBD82", "#CA7F80", "#8E4879", "#482659"),
                                scales::breaks_width(2))
 figure <- ((sites_map | temperature_map) / (humidity_map | pollution_map)) +
-  plot_annotation(
-    title = "CLIF study sites and county-level exposures",
-    theme = theme(plot.title = element_text(face = "bold", size = 20, color = "#172B3A"),
-                  plot.margin = margin(12, 14, 10, 12)))
+  plot_annotation(theme = theme(plot.margin = margin(10, 14, 10, 12)))
 dir.create(dirname(stem), recursive = TRUE, showWarnings = FALSE)
 readr::write_csv(full_join(st_drop_geometry(weather_mapped), st_drop_geometry(pm_mapped),
                            by = c("geoid", "state_fips"), suffix = c("_daymet", "_lghap")),
